@@ -211,3 +211,111 @@ docker pull alpine:3.21
 docker pull valkey/valkey:8-alpine
 docker pull docker.io/library/python:3.12-slim
 ```
+
+## Bootstrap the chain
+
+All commands run from the generated chain bundle directory, against the
+single-node k3s cluster set up above (namespace `chaintest`, host data under
+`$HOME/data/pos`).
+
+### Chain parameters
+
+| Item | Value |
+|------|-------|
+| Chain id | `1121` |
+| Slot duration | 6 s |
+| Participants | 7 |
+| Validators per participant | 16 (minimum 16), 112 in total |
+| Fee recipient / withdrawal address | `0xeFcCD032b1e7FD0379337034abb59d98C84beb8d` |
+| Gas limit | `60000000` |
+| Genesis time | seed time + 60 s (override with `GENESIS_OFFSET_SECONDS`; see [Genesis time offset](#genesis-time-offset)) |
+
+### 1. Generate genesis
+
+Always use local prebuilt images (see the build phase and the public image
+list); nothing is pulled from a registry. This step needs: `img.qan.dev/qvmtest/xlink:latest`,
+`ethpandaops/ethereum-genesis-generator:6.2.3`, `alpine:3.21`.
+
+**Seed.** Creates the namespace and the Secrets / ConfigMaps genesis reads
+(mnemonic, JWT, keystore password, EL node keys, chain parameters):
+
+```sh
+export KUBECONFIG=/absolute/path/to/kubeconfig
+kubectl config current-context        # must print: default
+kubectl get nodes
+
+./scripts/01-seed.sh [/path/to/mnemonic.txt]
+```
+
+Prompts:
+
+| Prompt | Default |
+|--------|---------|
+| Mnemonic file | the path argument; 12/15/18/21/24 BIP-39 words |
+| JWT file | `secrets/jwt`; created with `openssl rand -hex 32` if absent |
+| Keystore password | `secrets/keystore-pass`; empty input generates a random one |
+| Registry credentials | The script requires `REGISTRY_PASSWORD`; use a dummy value (e.g. `dummy`). No registry is contacted: all images are the local prebuilt ones |
+| Genesis time | now + 60 s (see [Genesis time offset](#genesis-time-offset)) |
+
+Without a TTY, seed keeps existing objects, reads defaults from the
+environment (`MNEMONIC_FILE`, `JWT_FILE`, `KEYSTORE_PASSWORD_FILE`,
+`REGISTRY_PASSWORD`, `GENESIS_OFFSET_SECONDS`) and exits 1 if a required value
+is missing.
+
+**Run the genesis Job.** Generates the execution and consensus genesis and the
+BLS enrollment of all genesis validators:
+
+```sh
+kubectl -n chaintest delete job genesis-1 --ignore-not-found --wait=true
+kubectl apply -f k8s/jobs/genesis-1.yaml
+kubectl -n chaintest wait --for=condition=complete job/genesis-1 --timeout=1800s
+```
+
+Do not run the all-in-one apply script yet: it also starts the whole chain.
+
+### 2. Verify genesis
+
+```sh
+kubectl -n chaintest get job genesis-1        # Complete 1/1
+kubectl -n chaintest logs job/genesis-1 | tail   # ends with GENESIS_OK
+
+ls $HOME/data/pos/shared/genesis
+cat $HOME/data/pos/shared/READY               # equals the genesis timestamp
+```
+
+Expected in `$HOME/data/pos/shared/genesis`: `genesis.json`, `genesis.ssz`,
+`config.yaml`, `validators-bls-pubkeys.txt`, plus `parsed/`.
+
+#### Genesis time offset
+
+The genesis timestamp is an absolute time, fixed when seed runs:
+`seed time + GENESIS_OFFSET_SECONDS` (default 60). It is stored and reused, so
+it does not move when the genesis Job starts later.
+
+The offset is the head start for generating genesis and bringing the chain up
+before the chain's own clock reaches that timestamp. It should be long enough
+for the genesis Job to finish, so the nodes do not start after genesis time.
+
+- Default 60 s suits an average machine.
+- On a strong machine the Job finishes sooner, so a shorter offset such as
+  30 s is fine: `GENESIS_OFFSET_SECONDS=30 ./scripts/01-seed.sh`.
+- On a slow machine, or if the Job is slow to start (e.g. images not yet
+  local), raise it.
+- If you wait long between seed and the Job, the timestamp is already in the
+  past. Re-seed with a fresh timestamp (wipe host data first if genesis was
+  already generated).
+
+### Re-running
+
+Generation is idempotent per genesis timestamp:
+
+- `READY` matches the seeded timestamp: the Job reuses the existing genesis.
+- `READY` differs from the seeded timestamp: the Job exits 1.
+- Genesis files without `READY`: the Job exits 1.
+
+To start over with a new genesis, tear down and wipe the host data, then seed
+again:
+
+```sh
+./scripts/remove_cluster.sh --host-data
+```
