@@ -401,6 +401,129 @@ kubectl -n chaintest port-forward service/dora 8080:8080
 ./scripts/remove_cluster.sh --host-data  # also wipe $HOME/data/pos (asks first)
 ```
 
+## QVM contract deploy & test showcase
+
+Deploy a QVM smart contract to the running chain and exercise it. The sample is
+the `stdout-smartcontract` contract: `register <user>` stores the user name,
+counts users and prints the previous user name on stdout.
+
+Prerequisites:
+
+- The chain from the bootstrap phase is running and producing blocks.
+- The `qvmctl` binary (from the `qvm/qvmctl` repo).
+- The local images for the language you deploy: the precompiler
+  (`img.qan.dev/precompiler/<lang>:<version>-nonroot`) and the compiler
+  (`img.qan.dev/compiler/<lang>:<version>-nonroot`), built in the build phase.
+  `qvmctl` pulls nothing when they are local. This showcase uses `c`; any other
+  language needs its precompiler image built first.
+- Python with `eth-account` (to derive the test key).
+
+### 1. Pick a wallet
+
+Wallets are derived from the chain mnemonic with the BIP-44 path
+`m/44'/60'/0'/0/<slot>`. A wallet must be funded and registered in the XLINK
+contract: deploying from an unregistered account (for example slot 0) fails
+with `invalid xlink`.
+
+| Slots | State | Use |
+|-------|-------|-----|
+| `0-6` | funded | used by the `send-fund` workload as senders |
+| `1-7` | XLINK-registered | used by the validator signers |
+| `1000`, `1001` | funded, XLINK-registered | used by `xlink-contract-eoa` (every 15 min) |
+| `1002-1004` | funded, XLINK-registered | free: use these |
+
+Avoid the slots used by the other workloads: two senders on one account collide
+on nonces and a deploy or call is replaced and never mined.
+
+Derive the key for slot 1002 into a file (private key, keep it out of git):
+
+```sh
+python3 -m venv /tmp/qvm-venv && /tmp/qvm-venv/bin/pip install eth-account
+umask 077
+/tmp/qvm-venv/bin/python - <<'PY'
+from eth_account import Account
+Account.enable_unaudited_hdwallet_features()
+m = open("secrets/mnemonic").read().strip()          # the mnemonic used to seed the chain
+a = Account.from_mnemonic(m, account_path="m/44'/60'/0'/0/1002")
+open("/tmp/key1002.txt", "w").write(a.key.hex() + "\n")
+print(a.address)
+PY
+```
+
+### 2. Reach the RPC
+
+```sh
+kubectl -n chaintest port-forward svc/el-1 8545:8545 &
+```
+
+### 3. Deploy
+
+```sh
+qvmctl deploy -rpc http://localhost:8545 -privkey /tmp/key1002.txt \
+  -language c -registry img.qan.dev \
+  test/smart-contract/c/stdout-smartcontract/main.c
+```
+
+(The sample is in the `qvm/qvmctl` repo.) `qvmctl` precompiles and compiles the
+source in the local images, runs a local pretest, then sends the deploy
+transaction. Subcommand flags go after the subcommand. A successful run ends
+with a `contract deployed` log line carrying the contract address and takes
+about 20 s (a few 6 s slots). Note the address:
+
+```sh
+ADDR=0x...   # address from the "contract deployed" line
+```
+
+### 4. Call the contract
+
+`-r` lists the storage keys the contract reads; without it the contract sees no
+stored values and every `register` reverts.
+
+```sh
+qvmctl tx -rpc http://localhost:8545 -privkey /tmp/key1002.txt \
+  -r QVM_INIT_MAXUSER,TOTALUSERS,USER_CURRENT "$ADDR" register user1
+```
+
+The `contract called` log line shows the contract's stdout. Each call takes
+about 20 s. Register a second user the same way (`register user2`).
+
+Dry-run without sending a transaction:
+
+```sh
+qvmctl query -rpc http://localhost:8545 -privkey /tmp/key1002.txt \
+  -r QVM_INIT_MAXUSER,TOTALUSERS,USER_CURRENT "$ADDR" register user3
+```
+
+### 5. Check the storage
+
+Contract storage is read with `eth_getStorageAt`; the slot is the key name
+left-padded with zero bytes to 32 bytes.
+
+```sh
+for k in TOTALUSERS USER_CURRENT; do
+  slot=$(python3 -c "print('0x' + '$k'.encode().rjust(32, b'\0').hex())")
+  curl -s -X POST localhost:8545 -H 'Content-Type: application/json' \
+    --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_getStorageAt\",\"params\":[\"$ADDR\",\"$slot\",\"latest\"]}" \
+  | python3 -c "import json,sys; r=json.load(sys.stdin)['result']; print('$k =', bytes.fromhex(r[2:]).lstrip(b'\0').decode())"
+done
+```
+
+Expected after `register user1` then `register user2`:
+
+| Step | Contract stdout (previous user) | `TOTALUSERS` | `USER_CURRENT` |
+|------|---------------------------------|--------------|----------------|
+| `register user1` | `unknown` | `1` | `user1` |
+| `register user2` | `user1` | `2` | `user2` |
+
+Result on the reference machine: deploy and both registers pass with
+`qvmctl`'s `c` toolchain on slot 1002, each step about 20 s.
+
+Stop the port-forward when done:
+
+```sh
+kill %1
+```
+
 ## Appendix: component parameters
 
 Namespace `chaintest`; `N` is the participant index 1..7; `$DATA` is the host
