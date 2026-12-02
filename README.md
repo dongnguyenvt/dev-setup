@@ -322,6 +322,10 @@ again:
 
 ### 3. Start the chain
 
+> **TODO:** the script details in this step (the `sed`-stripped copy of the
+> apply script and the ordered list below) are provisional. Rewrite them once
+> the actual scripts are checked into this repo.
+
 Bring up the validator keys, 7 execution/consensus/validator nodes, Valkey, the
 QVM manager, the Dora explorer, the xlink signers and the test workloads on
 the local k3s cluster.
