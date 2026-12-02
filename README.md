@@ -319,3 +319,80 @@ again:
 ```sh
 ./scripts/remove_cluster.sh --host-data
 ```
+
+### 3. Start the chain
+
+Bring up the validator keys, 7 execution/consensus/validator nodes, Valkey, the
+QVM manager, the Dora explorer, the xlink signers and the test workloads on
+the local k3s cluster.
+
+The apply script also deploys the Librescan explorer, which this setup does
+not use and whose images are not built here. Strip those lines into a lean
+copy and run that instead (run from the bundle directory, with a clean
+environment):
+
+```sh
+sed -e '/librescan/d' -e "s|^cd .*|cd $PWD|" scripts/02-apply.sh > /tmp/02-apply-lean.sh
+env -i PATH="$PATH" HOME="$HOME" KUBECONFIG="${KUBECONFIG:-}" bash /tmp/02-apply-lean.sh
+```
+
+If `$HOME/data/pos` still holds data from an earlier run, wipe it first
+(`sudo find $HOME/data/pos -mindepth 1 -maxdepth 1 -exec rm -rf {} +`), then
+seed again: new genesis cannot be generated on top of old data.
+
+What the script does, in order, stopping on the first failure:
+
+1. Re-applies the `genesis-1` Job (idempotent: reuses the genesis already
+   generated for the seeded timestamp).
+2. Creates the `vc-keys-1..7` Jobs and waits for all to complete (validator
+   keystores).
+3. Starts Valkey, then participants 1 to 7 one at a time (EL, CL and VC
+   StatefulSets, 3 s apart).
+4. Waits for every VC to roll out, then runs the `vc-import-1..7` Jobs to load
+   the validator keys.
+5. Starts the QVM manager, Dora, the xlink signers `xlink-1..7` and
+   `xlink-1000..1004`, and the `send-fund` and `xlink-contract-eoa`
+   workloads.
+6. Runs the `validator-enrollment-check` Job: every beacon validator must be
+   enrolled in the XLINK contract, otherwise the script exits 1.
+
+On a fast machine the whole run takes about 3 minutes. It ends with:
+
+```
+02-apply.sh: chain, explorers, xlink signers, and send-fund applied.
+```
+
+### 4. Verify the chain is running
+
+```sh
+kubectl -n chaintest get pods          # all Running; jobs Completed
+kubectl -n chaintest get jobs          # genesis-1, vc-keys-*, vc-import-*, validator-enrollment-check Complete
+
+kubectl -n chaintest run dbg --rm -i --restart=Never \
+  --image=curlimages/curl:8.11.1 --image-pull-policy=Never -- sh -c '
+    curl -s -X POST http://el-1:8545 -H "Content-Type: application/json" \
+      --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_blockNumber\",\"params\":[]}"; echo
+    curl -s http://cl-1:4000/eth/v1/node/syncing; echo
+    curl -s -o /dev/null -w "dora %{http_code}\n" http://dora:8080/'
+```
+
+Healthy output:
+
+- `eth_blockNumber` returns a block number that grows over time.
+- The beacon node reports `"is_syncing":false` and `"sync_distance":"0"`, with
+  `head_slot` advancing (one slot per 6 s).
+- Dora answers `dora 200`.
+
+Open the explorer:
+
+```sh
+kubectl -n chaintest port-forward service/dora 8080:8080
+# http://localhost:8080
+```
+
+### Tear down
+
+```sh
+./scripts/remove_cluster.sh              # delete all chaintest resources
+./scripts/remove_cluster.sh --host-data  # also wipe $HOME/data/pos (asks first)
+```
