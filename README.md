@@ -400,3 +400,177 @@ kubectl -n chaintest port-forward service/dora 8080:8080
 ./scripts/remove_cluster.sh              # delete all chaintest resources
 ./scripts/remove_cluster.sh --host-data  # also wipe $HOME/data/pos (asks first)
 ```
+
+## Appendix: component parameters
+
+Namespace `chaintest`; `N` is the participant index 1..7; `$DATA` is the host
+data directory `$HOME/data/pos`. The chain, genesis and key Jobs, Valkey, Dora
+and the xlink signers are pinned to the single node; images use
+`imagePullPolicy: IfNotPresent`.
+
+### Host paths
+
+| Host path | Mounted by | Container path | Mode |
+|-----------|------------|----------------|------|
+| `$DATA/el/N` | `el-N` | `/data/private` | rw |
+| `$DATA/cl/N` | `cl-N` | `/data/lighthouse/beacon-data` | rw |
+| `$DATA/vc/N` | `vc-N` | `/data/vc` | rw |
+| `$DATA/shared/genesis` | `el-N`, `cl-N`, `vc-N`, `dora`, `vc-import-N` | `/shared/genesis` (`/host/shared/genesis` in `vc-import-N`) | `dora` and `vc-import-N`: ro; others rw |
+| `$DATA` (whole) | `genesis-1`, `vc-keys-N`, `vc-import-N` | `/host` | `genesis-1`, `vc-keys-N`: ro in the generating step, rw in the install step; `vc-import-N`: rw |
+| `$DATA/dora` | `dora` | `/data/dora` | rw |
+| `/var/run/docker.sock` | `el-N` | `/var/run/docker.sock` | rw |
+| `/run/containerd` | `qvmm` | `/run/containerd` | rw |
+| `/var/lib/containerd` | `qvmm` | `/var/lib/containerd` | rw |
+| `/tmp` | `qvmm` | `/tmp` | rw |
+| `/etc/resolv.conf` | `qvmm` | `/etc/qvm-resolv.conf` | rw |
+
+`$DATA/shared/READY` holds the genesis timestamp and marks genesis as
+complete. Host data is root-owned; wipe it with `sudo`.
+
+### Secrets and ConfigMaps
+
+| Object | Contents | Used by |
+|--------|----------|---------|
+| Secret `mnemonic` | BIP-39 mnemonic (key `mnemonic`) | `genesis-1`, `vc-keys-N`, `xlink-*`, `send-fund`, `xlink-contract-eoa` |
+| Secret `jwt` | Engine API JWT secret (`jwtsecret`) | `el-N`, `cl-N` at `/shared/jwt` (ro) |
+| Secret `keystore-pass` | Validator keystore password (key `password`) | `vc-keys-N` at `/secret-keystore` (ro) |
+| Secret `nodekeys` | EL node keys `node-N` | `el-N` at `/data/private/nodekey` (ro) |
+| Secret `valkey` | `redis-password` | `valkey`, `qvmm` |
+| Secret `regcred` | Docker registry config (dummy here) | `qvmm` at `/app/docker.json` (ro) |
+| ConfigMap `chain-env` | Chain parameters (table below) | `el-N`, `genesis-1` |
+| ConfigMap `el-peers` | `ENODE_1..7` | `el-N` |
+| ConfigMap `dora-config` | Dora `config.yaml` | `dora` at `/config` |
+
+### `chain-env`
+
+| Key | Value |
+|-----|-------|
+| `CHAIN_ID` | `1121` |
+| `SLOT_DURATION_SECONDS` | `6` |
+| `NUM_PARTICIPANTS` / `VALIDATORS_PER_NODE` | `7` / `16` |
+| `GAS_LIMIT` | `60000000` |
+| `GENESIS_TIMESTAMP` / `GENESIS_DELAY` | seed time + offset / `0` |
+| `SUGGESTED_FEE_RECIPIENT` | `0xeFcCD032b1e7FD0379337034abb59d98C84beb8d` |
+| `HOST_DATA_DIR` | `$HOME/data/pos` |
+| `GETH_SYNCMODE` / `GETH_GCMODE` | `full` / `archive` |
+| `GETH_HTTP_API` / `GETH_WS_API` | `eth,net,web3,qan,engine,debug,txpool` |
+| `GETH_MINER_RECOMMIT` | `2s` |
+| `GETH_BOOTNODES` | `,` (peers come from `el-peers` instead) |
+| `GETH_GENESIS_VALIDATORS_PUBKEY` | `/shared/genesis/validators-bls-pubkeys.txt` |
+| `QAN_GENESIS_CONFIG` | `/shared/genesis/genesis.json` |
+| `QAN_DATADIR` | `/data/private/db` |
+| `QAN_JWT_SECRET_PATH` | `/shared/jwt/jwtsecret` |
+| `QAN_SIGNER_KEYFILE_NODE` | `/data/private/nodekey` |
+| `QAN_RPC_LISTEN_ADDR` / `QAN_RPC_LISTEN_HOSTNAME` | `0.0.0.0:8545` / `*` |
+| `QAN_WS_RPC_ENABLE` | `true` |
+| `QAN_ALLOW_INSECURE_UNLOCK` | `true` |
+| `QAN_NAT_EXTIP` | `true` |
+| `QAN_LOGLEVEL` | `debug` |
+| `QAN_QVM_MGR_ENDPOINT` | `qvmm:50006` |
+
+### EL: `el-N` (`img.qan.dev/qvmtest/geth:latest`)
+
+Configured only through environment variables (no CLI args).
+
+| Variable | Source / value |
+|----------|----------------|
+| `GETH_*`, `QAN_*` | the `chain-env` keys above; `QAN_GENESIS_CHAINID` = `CHAIN_ID`, `QAN_GENESIS_SLOT_DURATION_SECONDS` = `SLOT_DURATION_SECONDS`, `QAN_GENESIS_TIMESTAMP` = `GENESIS_TIMESTAMP` |
+| `QAN_STATIC_PEER_NODE_1..7` | `el-peers` `ENODE_1..7` |
+
+Ports: `8545` HTTP RPC, `8546` / `8549` WS, `8551` Engine API, `30303` and
+`30304` p2p (TCP and UDP), `42069`, `8080`, `9090`, `6060`, `4222`, `6222`,
+`40001`.
+
+### CL: `cl-N` (`docker.io/sigp/lighthouse:v8.2.3`)
+
+Runs `lighthouse beacon_node` with:
+
+| Flag | Value |
+|------|-------|
+| `--enr-address` | the pod IP |
+| `--boot-nodes` | ENR of `cl-1`, fetched by the init container (not on `cl-1`) |
+| `--datadir` | `/data/lighthouse/beacon-data` |
+| `--testnet-dir` | `/shared/genesis` |
+| `--listen-address` / `--port` | `0.0.0.0` / `9000` |
+| `--quic-port` / `--enr-quic-port` | `9001` |
+| `--enr-tcp-port` / `--enr-udp-port` | `9000` |
+| `--http`, `--http-address`, `--http-port` | `0.0.0.0`, `4000` |
+| `--execution-endpoints` | `http://el-N:8551` |
+| `--jwt-secrets` | `/shared/jwt/jwtsecret` |
+| `--suggested-fee-recipient` | the fee recipient address |
+| `--target-peers` | `6` |
+| `--prepare-payload-lookahead` | `5000` |
+| `--archive`, `--disable-packet-filter`, `--disable-enr-auto-update`, `--enable-private-discovery`, `--allow-insecure-genesis-sync` | enabled |
+
+Environment: `RUST_BACKTRACE=full`; `CL_BOOTSTRAP=cl-1:4000` on `cl-2..7` (read
+by the init container `fetch-enr`, `curlimages/curl:8.11.1`, which waits up to
+30 s for `cl-1` and writes its ENR to a shared `emptyDir` at `/enr`).
+
+### VC: `vc-N` (`docker.io/sigp/lighthouse:v8.2.3`)
+
+`lighthouse vc` with `--testnet-dir=/shared/genesis`,
+`--validators-dir=/data/vc/keys`, `--secrets-dir=/data/vc/secrets`,
+`--init-slashing-protection`, `--beacon-nodes=http://cl-N:4000`,
+`--suggested-fee-recipient=<fee recipient>`, `--http`, `--http-address=0.0.0.0`,
+`--http-port=5062`, `--unencrypted-http-transport`. Environment:
+`RUST_BACKTRACE=full`.
+
+### Jobs
+
+| Job | Image | Parameters |
+|-----|-------|------------|
+| `genesis-1` | `ethereum-genesis-generator:6.2.3`, `qvmtest/xlink:latest`, `alpine:3.21` | Init containers `xlink-keys`, `xlink-payloads`, `genesis`, `install`; reads `chain-env`; fork versions and the preset are fixed in the Job; Secret `mnemonic` at `/secret`; writes `$DATA/shared/genesis` and `READY` |
+| `vc-keys-N` | `lighthouse:v8.2.3`, `alpine:3.21` | Env `PARTICIPANT_INDEX=N`; Secrets `mnemonic` (`/secret`), `keystore-pass` (`/secret-keystore`); writes keystores to `$DATA/vc/N` |
+| `vc-import-N` | `lighthouse:v8.2.3` | Env `PARTICIPANT_INDEX=N`; imports validators into the live `vc-N` |
+| `validator-enrollment-check` | `python:3.12-slim` | Env `BEACON_URL=http://cl-1:4000`, `EL_RPC_URL=http://el-1:8545`, `EXPECTED_VALIDATORS=112`, `WAIT_SECONDS=900` |
+
+### QVM manager: `qvmm` (`img.qan.dev/qvmtest/qvm:latest`, DaemonSet)
+
+Command `/app/qvmm` with:
+
+| Flag | Value |
+|------|-------|
+| `-loglevel` | `debug` |
+| `-noVM` | `4` |
+| `-p` | `50006` (service `qvmm:50006`) |
+| `-registry` | `img.qan.dev` |
+| `-m` | `1073741824` |
+| `-credFile` | `/app/docker.json` |
+| `-containerdSocket` | `/run/containerd/containerd.sock` |
+| `-prePull` | `golang,c,cxx,javascript,typescript,python` |
+| `-redisAddr` / `-redisDB` | `valkey:6379` / `0` |
+| `-redisCacheTTL` | `2h` |
+
+Environment: `QAN_QVMM_REDIS_PASSWORD` (Secret `valkey`),
+`QVM_RESOLV_CONF=/etc/qvm-resolv.conf`.
+
+### Valkey: `valkey` (`valkey/valkey:8-alpine`)
+
+`valkey-server --port 6379 --bind 0.0.0.0 --requirepass $VALKEY_PASSWORD --save
+--appendonly no --maxmemory 512mb --maxmemory-policy allkeys-lru`.
+`VALKEY_PASSWORD` comes from Secret `valkey`. No host path: data is not
+persisted across pod restarts.
+
+### Xlink signers: `xlink-*` (`img.qan.dev/qvmtest/xlink:latest`)
+
+| Variable | Value |
+|----------|-------|
+| `QAN_MNEMO` | `/run/secrets/fmnemonic` (Secret `mnemonic`) |
+| `QAN_INDEX` | `1..7` for validators, `1000..1004` for test accounts |
+| `QAN_CHAIN_ID` | `1121` |
+| `QAN_RPC` | `http://el-1:8545` |
+| `DEBUG` | `1` |
+
+### Test workloads (`docker.io/library/python:3.12-slim`)
+
+| Deployment | Environment |
+|------------|-------------|
+| `send-fund` | `RPC_URL=http://el-1:8545`, `MNEMONIC_FILE=/run/secrets/fmnemonic`, `SENDER_SLOTS=0-6`, `RECIPIENT_SLOTS=1000-1004` |
+| `xlink-contract-eoa` | `RPC_URL=http://el-1:8545`, `MNEMONIC_FILE=/run/secrets/fmnemonic` |
+
+### Dora: `dora` (`ethpandaops/dora:v1.24.4-amd64`)
+
+Arg `-config /config/config.yaml`. The config points at beacon endpoints
+`cl-1..7:4000` (all archive), the chain config
+`/shared/genesis/config.yaml` and serves on `0.0.0.0:8080`. Mounts: `dora-config`
+at `/config`, `$DATA/shared/genesis` (ro), `$DATA/dora` at `/data/dora`.
