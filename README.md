@@ -1,4 +1,4 @@
-# dev-setup
+# QVM test setup private chain
 
 ## Prerequisites
 
@@ -96,3 +96,88 @@ sudo k3s kubectl run demo --image=demo:local --image-pull-policy=Never
 ```
 
 The pod should start without any export or import step.
+
+## Build docker phase
+
+Build every component image locally. Nothing is pushed: run each `build.sh`
+without a push argument (`yes` / non-empty enables `docker push`).
+
+Each repo is a sibling checkout (see `repo.txt` for the full list). Git
+submodules (`pkg`, `reverie`, `minijvm`, `gpython`, `qan_proxy`, nested
+`compiler` / `sdk` / `contract` ...) are built as part of their parent repo and
+are **not** built separately.
+
+Each row maps a repo (`<git_org>/<git_project>`) to the image name it builds.
+The registry defaults to `img.qan.dev` when `CI_REGISTRY` is unset.
+
+### Core components
+
+| Repo | Build | Output image (local) |
+|------|-------|----------------------|
+| `research/geth-integration` | `docker build -t img.qan.dev/research/geth-integration:latest --progress plain -f local.Dockerfile .` (its `build.sh` is CI-only, so use `local.Dockerfile`) | `img.qan.dev/research/geth-integration:latest` |
+| `migrate/hermit` | `./build.sh` | `img.qan.dev/migrate/hermit:latest` |
+| `qvmtest/qvm` | `./build.sh` | `qvmtest/qvm:local` (also tagged `img.qan.dev/qvmtest/qvm:latest`) |
+| `qvm/qvmctl` | `./build.sh` | `img.qan.dev/qvm/qvmctl:latest` on `main`, else `:<branch>`; also tagged `qanplatform/qvmctl:<same tag>` |
+
+### Compiler images
+
+Run `./build.sh` in each repo. Each language compiler builds `Dockerfile`,
+then compiles sample contracts with the new image and checks their checksums
+(needs Docker; the `*.Dockerfile` bases are pulled from the internet).
+The tag is the repo's `VERSION` file plus `-nonroot`.
+
+| Repo | Output image (local) |
+|------|----------------------|
+| `compiler/buildtools` | `img.qan.dev/compiler/buildtools` and `img.qan.dev/compiler/buildtools:cbase` |
+| `compiler/qvm-compiler` | `img.qan.dev/compiler/qvm-compiler:v2` |
+| `compiler/c` | `img.qan.dev/compiler/c:v2.4.0-nonroot` |
+| `compiler/cxx` | `img.qan.dev/compiler/cxx:v3.4.0-nonroot` |
+| `compiler/csharp` | `img.qan.dev/compiler/csharp:v4.4.0-nonroot` |
+| `compiler/golang` | `img.qan.dev/compiler/golang:v1.4.0-nonroot` |
+| `compiler/java` | `img.qan.dev/compiler/java:v5.4.0-nonroot` |
+| `compiler/javascript` | `img.qan.dev/compiler/javascript:v6.4.0-nonroot` |
+| `compiler/kotlin` | `img.qan.dev/compiler/kotlin:v7.4.0-nonroot` |
+| `compiler/perl` | `img.qan.dev/compiler/perl:v8.4.0-nonroot` |
+| `compiler/php` | `img.qan.dev/compiler/php:v9.4.0-nonroot` |
+| `compiler/python` | `img.qan.dev/compiler/python:v10.4.0-nonroot` |
+| `compiler/ruby` | `img.qan.dev/compiler/ruby:v11.4.0-nonroot` |
+| `compiler/rust` | `img.qan.dev/compiler/rust:v12.4.0-nonroot` |
+| `compiler/scala` | `img.qan.dev/compiler/scala:v13.4.0-nonroot` |
+| `compiler/typescript` | `img.qan.dev/compiler/typescript:v14.4.0-nonroot` |
+
+`compiler/compiler` and `compiler/sdk` have no `build.sh` / image: they are
+libraries consumed by the repos above.
+
+#### Build order
+
+1. `compiler/buildtools` and `compiler/qvm-compiler`
+2. `compiler/javascript`
+3. `compiler/typescript` and `compiler/kotlin` (after `javascript`)
+4. The remaining language compilers (any order)
+
+`compiler/buildtools` must come first: the `c`, `cxx`, `java`, `javascript`,
+`kotlin`, `php`, `ruby` and `typescript` Dockerfiles use
+`img.qan.dev/compiler/buildtools:cbase` as their base image.
+
+### Precompiler images
+
+Run `./build.sh` in each repo (it calls `pkg/build.sh <language>`, which builds
+`cmd/Dockerfile`). The tag is `pkg/precompile/<language>/VERSION` plus
+`-nonroot`, which matches the compiler version.
+
+| Repo | Output image (local) |
+|------|----------------------|
+| `precompiler/c` | `img.qan.dev/precompiler/c:v2.4.0-nonroot` |
+| `precompiler/cxx` | `img.qan.dev/precompiler/cxx:v3.4.0-nonroot` |
+| `precompiler/csharp` | `img.qan.dev/precompiler/csharp:v4.4.0-nonroot` |
+| `precompiler/golang` | `img.qan.dev/precompiler/golang:v1.4.0-nonroot` |
+| `precompiler/java` | `img.qan.dev/precompiler/java:v5.4.0-nonroot` |
+| `precompiler/javascript` | `img.qan.dev/precompiler/javascript:v6.4.0-nonroot` |
+| `precompiler/kotlin` | `img.qan.dev/precompiler/kotlin:v7.4.0-nonroot` |
+| `precompiler/perl` | `img.qan.dev/precompiler/perl:v8.4.0-nonroot` |
+| `precompiler/php` | `img.qan.dev/precompiler/php:v9.4.0-nonroot` |
+| `precompiler/python` | `img.qan.dev/precompiler/python:v10.4.0-nonroot` |
+| `precompiler/ruby` | `img.qan.dev/precompiler/ruby:v11.4.0-nonroot` |
+| `precompiler/rust` | `img.qan.dev/precompiler/rust:v12.4.0-nonroot` |
+| `precompiler/scala` | `img.qan.dev/precompiler/scala:v13.4.0-nonroot` |
+| `precompiler/typescript` | `img.qan.dev/precompiler/typescript:v14.4.0-nonroot` |
