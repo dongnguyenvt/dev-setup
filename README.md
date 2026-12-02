@@ -10,6 +10,9 @@ Reference machine:
 | Docker    | 29.x (Engine) |
 | k3s       | v1.37.x |
 
+> **Note:** Ubuntu is the only tested platform. Other platforms (Alpine, macOS,
+> etc.) are not tested and may not work.
+
 Goal: Docker and k3s share **one image store**, so a locally built image is
 immediately usable by Kubernetes. No `docker save` / `docker export` followed
 by `ctr images import`.
@@ -102,7 +105,7 @@ The pod should start without any export or import step.
 Build every component image locally. Nothing is pushed: run each `build.sh`
 without a push argument (`yes` / non-empty enables `docker push`).
 
-Each repo is a sibling checkout (see `repo.txt` for the full list). Git
+Each repo is a sibling checkout. Git
 submodules (`pkg`, `reverie`, `minijvm`, `gpython`, `qan_proxy`, nested
 `compiler` / `sdk` / `contract` ...) are built as part of their parent repo and
 are **not** built separately.
@@ -181,3 +184,30 @@ Run `./build.sh` in each repo (it calls `pkg/build.sh <language>`, which builds
 | `precompiler/rust` | `img.qan.dev/precompiler/rust:v12.4.0-nonroot` |
 | `precompiler/scala` | `img.qan.dev/precompiler/scala:v13.4.0-nonroot` |
 | `precompiler/typescript` | `img.qan.dev/precompiler/typescript:v14.4.0-nonroot` |
+
+### External public image dependencies
+
+These images are pulled from public registries, not built here. Images on
+`img.qan.dev` are private and are built above.
+
+| Image | Used for |
+|-------|----------|
+| `docker.io/sigp/lighthouse:v8.2.3` | Consensus layer (CL) and validator client (VC) |
+| `docker.io/curlimages/curl:8.11.1` | CL init container |
+| `ethpandaops/ethereum-genesis-generator:6.2.3` | Genesis generator |
+| `ethpandaops/dora:v1.24.4-amd64` | Dora chain explorer |
+| `alpine:3.21` | Install / init containers |
+| `valkey/valkey:8-alpine` | Valkey (QVM) |
+| `docker.io/library/python:3.12-slim` | Used by 3 manifests |
+
+Pre-pull them to avoid pulling at deploy time:
+
+```sh
+docker pull docker.io/sigp/lighthouse:v8.2.3
+docker pull docker.io/curlimages/curl:8.11.1
+docker pull ethpandaops/ethereum-genesis-generator:6.2.3
+docker pull ethpandaops/dora:v1.24.4-amd64
+docker pull alpine:3.21
+docker pull valkey/valkey:8-alpine
+docker pull docker.io/library/python:3.12-slim
+```
