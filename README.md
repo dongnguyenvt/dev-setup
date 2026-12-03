@@ -519,24 +519,27 @@ otherwise two senders share a nonce.
 
 ## Showcase test images
 
-The showcase tests below run from Docker images, so the test machine needs
-only Docker and `kubectl`: no Go, no Python packages, no `qvmctl` binary. Build
-the two images once, after the build phase (they reuse the `qvmctl` and `xlink`
-images; Go modules and `eth-account` download at build time):
+The showcase tests below run in Docker containers, so the test machine needs
+only Docker and `kubectl`: no Go, no Python packages, no `qvmctl` binary.
 
-```sh
-./showcase/build.sh
-```
+- **Go tests (QVM contract suites):** one image, `qvm-showcase-go:local`, built
+  once after the build phase. It holds the compiled test binary on top of
+  `img.qan.dev/qvm/qvmctl:latest` (`qvmctl`, Docker CLI, `solc`) plus the sample
+  contracts. Go modules download at build time.
 
-| Image | Contents | Used for |
-|-------|----------|----------|
-| `qvm-showcase-go:local` | the QVM contract test binary, on top of `img.qan.dev/qvm/qvmctl:latest` (`qvmctl`, Docker CLI, `solc`), plus the sample contracts | QVM contract suites |
-| `qvm-showcase-py:local` | Python 3.12 with `eth-account`, `xlink-cli-bls` from the xlink image, the Python tests | `xlink-bls`, key derivation |
+  ```sh
+  ./showcase/build.sh
+  ```
 
-The images talk to the host Docker daemon (`/var/run/docker.sock`, to run the
-toolchain images) and use the host network (to reach the RPC port-forward).
-Two wrappers set this up: `showcase/run-py.sh` and `showcase/run-go.sh`. Both
-read the chain mnemonic from `chain/secrets/mnemonic`, or from `MNEMONIC_FILE`.
+- **Python tests (`xlink-bls`, key derivation):** no image to build. They run
+  in a stock `python:3.12-slim` container that installs `eth-account` at start
+  (needs internet) and mounts the test scripts and `xlink-cli-bls` (taken from
+  the xlink image).
+
+Both use the host Docker daemon (`/var/run/docker.sock`, to run the toolchain
+images) or the host network (to reach the RPC port-forward). Two wrappers set
+this up: `showcase/run-go.sh` and `showcase/run-py.sh`. Both read the chain
+mnemonic from `chain/secrets/mnemonic`, or from `MNEMONIC_FILE`.
 
 Reach the RPC from the host for everything below:
 
@@ -554,8 +557,8 @@ Prerequisites:
 
 - The chain from the bootstrap phase is running and producing blocks, and the
   RPC port-forward above is up.
-- The images `img.qan.dev/qvm/qvmctl:latest` (build phase) and
-  `qvm-showcase-py:local` (showcase test images).
+- The image `img.qan.dev/qvm/qvmctl:latest` (build phase) and the stock
+  `python:3.12-slim` (public image list).
 - The local precompiler and compiler images of the language you deploy
   (`img.qan.dev/precompiler/<lang>` and `img.qan.dev/compiler/<lang>`, build
   phase). The toolchain images are local, so nothing is pulled. This showcase
@@ -593,7 +596,9 @@ Derive the key for slot 1002 into a file (a private key; keep it out of git):
 
 ```sh
 umask 077
-docker run --rm -i -v "$PWD/chain/secrets/mnemonic":/mnemonic:ro qvm-showcase-py:local python - <<'PY' > /tmp/key1002.txt
+docker run --rm -i -v "$PWD/chain/secrets/mnemonic":/mnemonic:ro \
+  -e PIP_ROOT_USER_ACTION=ignore -e PIP_DISABLE_PIP_VERSION_CHECK=1 python:3.12-slim \
+  sh -c 'pip install -q --no-cache-dir eth-account==0.13.7 >&2 && python -' <<'PY' > /tmp/key1002.txt
 from eth_account import Account
 Account.enable_unaudited_hdwallet_features()
 a = Account.from_mnemonic(open("/mnemonic").read().strip(), account_path="m/44'/60'/0'/0/1002")
