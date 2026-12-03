@@ -1,5 +1,10 @@
 # QVM test setup private chain
 
+A local private proof-of-stake chain for testing QVM smart contracts. It runs
+on a single Kubernetes (k3s) node and consists of 7 participants, each an
+execution layer (EL), consensus layer (CL) and validator client (VC) node
+(`el-1..7`, `cl-1..7`, `vc-1..7`), plus the QVM manager and the xlink signers.
+
 ## Prerequisites
 
 Reference machine:
@@ -121,6 +126,7 @@ The registry defaults to `img.qan.dev` when `CI_REGISTRY` is unset.
 | `migrate/hermit` | `./build.sh` | `img.qan.dev/migrate/hermit:latest` |
 | `qvmtest/qvm` | `./build.sh` | `qvmtest/qvm:local` (also tagged `img.qan.dev/qvmtest/qvm:latest`) |
 | `qvm/qvmctl` | `./build.sh` | `img.qan.dev/qvm/qvmctl:latest` on `main`, else `:<branch>`; also tagged `qanplatform/qvmctl:<same tag>` |
+| `qvmtest/xlink` | `./build.sh` | `img.qan.dev/qvmtest/xlink:latest` |
 
 ### Compiler images
 
