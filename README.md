@@ -367,8 +367,8 @@ again:
 ### 3. Start the chain
 
 Bring up the validator keys, 7 execution/consensus/validator nodes, Valkey, the
-QVM manager, the Dora explorer, the xlink signers and the test workloads on
-the local k3s cluster. Run it from the bundle with a clean environment:
+QVM manager, the Dora explorer and the xlink signers on the local k3s
+cluster. Run it from the bundle with a clean environment:
 
 ```sh
 env -i PATH="$PATH" HOME="$HOME" KUBECONFIG="${KUBECONFIG:-}" ./scripts/02-apply.sh
@@ -388,16 +388,16 @@ What the script does, in order, stopping on the first failure:
    StatefulSets, 3 s apart).
 4. Waits for every VC to roll out, then runs the `vc-import-1..7` Jobs to load
    the validator keys.
-5. Starts the QVM manager, Dora, the xlink signers `xlink-1..7` and
-   `xlink-1000..1004`, and the `send-fund` and `xlink-contract-eoa`
-   workloads.
+5. Starts the QVM manager, Dora and the xlink signers `xlink-1..7` and
+   `xlink-1000..1004`. The showcase apps are not started here (see
+   [Showcase apps](#showcase-apps)).
 6. Runs the `validator-enrollment-check` Job: every beacon validator must be
    enrolled in the XLINK contract, otherwise the script exits 1.
 
 On a fast machine the whole run takes about 3 minutes. It ends with:
 
 ```
-02-apply.sh: chain, explorers, xlink signers, and send-fund applied.
+02-apply.sh: chain, Dora explorer and xlink signers applied.
 ```
 
 (The message says "explorers" for the Dora explorer.)
@@ -437,6 +437,85 @@ kubectl -n chaintest port-forward service/dora 8080:8080
 ./scripts/remove_cluster.sh --host-data  # also wipe $HOME/data/pos (asks first)
 ```
 
+## Showcase apps
+
+Two optional apps run against the live chain. They are not part of the chain
+bring-up: deploy them yourself once the chain is running (all steps above done,
+`validator-enrollment-check` complete), watch their output, and remove them
+when done. Run from `chain/`.
+
+Both install their Python packages when the pod starts (`eth-account` from
+PyPI; `xlink-contract-eoa` also downloads `solc` 0.8.26), so the node needs
+internet access at that point. They use the chain mnemonic from Secret
+`mnemonic`.
+
+### send-fund: continuous transfers
+
+Sends 1 to 5 transfers of 1 ETH per round (one round every 6 s) from funded
+wallets (slots 0-6) to the test wallets (slots 1000-1004). A round may also
+send one transfer that is expected to fail (to a wallet in slots 2000-2004) and
+one to the burn address `0x000000000000000000000000000000000000dEaD` that is
+expected to pass.
+
+```sh
+kubectl apply -f k8s/apps/send-fund.yaml
+kubectl -n chaintest rollout status deployment/send-fund
+kubectl -n chaintest logs deployment/send-fund -f --tail=20
+```
+
+Healthy output: a start line (`chain 1121 via http://el-1:8545; sender slots
+0-6; recipient slots 1000-1004`), then `round: N tx` lines followed by one
+`tx 0x... <from> -> <to> 1 ETH: ok (...)` line per transfer. An `ERROR tx from
+slot ... failed: ... invalid xlink` line is a sender that is not registered in
+the XLINK contract; it is a rejected transfer, not a crash.
+
+Check the effect on a wallet balance (replace `0x...` with a recipient address
+from the log):
+
+```sh
+kubectl -n chaintest run dbg --rm -i --restart=Never --image=curlimages/curl:8.11.1 \
+  --image-pull-policy=Never -- sh -c 'curl -s -X POST http://el-1:8545 \
+  -H "Content-Type: application/json" \
+  --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_getBalance\",\"params\":[\"0x...\",\"latest\"]}"'
+```
+
+Remove it:
+
+```sh
+kubectl delete -f k8s/apps/send-fund.yaml
+```
+
+### xlink-contract-eoa: XLINK rule check
+
+Deploys a small probe contract and checks the XLINK rules for contract calls
+and transfers to externally owned accounts (registered and unregistered
+senders and recipients, with and without value). It reruns every 15 minutes
+(`XLINK_EOA_INTERVAL_SECONDS`, default 900).
+
+```sh
+kubectl apply -f k8s/apps/xlink-contract-eoa.yaml
+kubectl -n chaintest rollout status deployment/xlink-contract-eoa
+kubectl -n chaintest logs deployment/xlink-contract-eoa -f
+```
+
+After the tool setup, one run prints a `probe deployed at 0x...` line, a `PASS`
+or `FAIL` row per case and a summary. A good run ends with:
+
+```
+11/11 cases matched expectations
+```
+
+A `FAIL` row names the case whose outcome differed from its expectation
+(`expected=` against `actual=`). Remove it:
+
+```sh
+kubectl delete -f k8s/apps/xlink-contract-eoa.yaml
+```
+
+Both apps send transactions from wallet slots that the contract showcase below
+also uses (see its slot table). Delete them before running that showcase,
+otherwise two senders share a nonce.
+
 ## QVM contract deploy & test showcase
 
 Deploy a QVM smart contract to the running chain and exercise it. The sample is
@@ -463,9 +542,9 @@ with `invalid xlink`.
 
 | Slots | State | Use |
 |-------|-------|-----|
-| `0-6` | funded | used by the `send-fund` workload as senders |
+| `0-6` | funded | used by the `send-fund` app as senders, when it is deployed |
 | `1-7` | XLINK-registered | used by the validator signers |
-| `1000`, `1001` | funded, XLINK-registered | used by `xlink-contract-eoa` (every 15 min) |
+| `1000`, `1001` | funded, XLINK-registered | used by the `xlink-contract-eoa` app (every 15 min), when it is deployed |
 | `1002-1004` | funded, XLINK-registered | free: use these |
 
 Avoid the slots used by the other workloads: two senders on one account collide

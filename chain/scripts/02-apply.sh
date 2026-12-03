@@ -145,9 +145,6 @@ kubectl apply -f k8s/chain/xlink-1002-statefulset.yaml
 kubectl apply -f k8s/chain/xlink-1003-statefulset.yaml
 kubectl apply -f k8s/chain/xlink-1004-statefulset.yaml
 
-kubectl apply -f k8s/apps/send-fund.yaml
-kubectl apply -f k8s/apps/xlink-contract-eoa.yaml
-
 # Validator enrollment check: every beacon validator must be BLS-enrolled in XLINK.
 kubectl -n chaintest delete job validator-enrollment-check --ignore-not-found=true --wait=true
 kubectl apply -f k8s/jobs/validator-enrollment-check.yaml
@@ -157,4 +154,4 @@ if ! kubectl -n chaintest wait --for=condition=complete job/validator-enrollment
   exit 1
 fi
 
-echo "02-apply.sh: chain, explorers, xlink signers, and send-fund applied."
+echo "02-apply.sh: chain, Dora explorer and xlink signers applied."
