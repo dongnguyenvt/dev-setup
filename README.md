@@ -639,6 +639,153 @@ Stop the port-forward when done:
 kill %1
 ```
 
+## Showcase tests
+
+Test programs that run from your machine against the live chain (deploy the
+chain first; see the apps section for the in-cluster apps). Run them from the
+repo root. Run one at a time: they send transactions from shared wallet slots.
+
+Common setup. Reach the RPC and create the Python environment once:
+
+```sh
+kubectl -n chaintest port-forward svc/el-1 8545:8545 &
+python3 -m venv /tmp/qvm-venv && /tmp/qvm-venv/bin/pip install eth-account
+export MNEMONIC_FILE=$PWD/chain/secrets/mnemonic
+```
+
+### xlink-bls: BLS set/get check
+
+Checks the built-in XLINK contract's BLS Link flow: builds a BLS Link payload,
+solves the proof of work, sends `set`, then reads the record back four ways
+(`checkBlsPub`, `checkBlsPubHashSHA3`, `getByBlsPub`, `getByBlsPubHashSHA3`)
+and runs the negative cases (unknown key not found, tampered payload reverts,
+`qan_xlinkGet` rejects a 48-byte key). The sender is wallet slot 1001; the BLS
+key comes from derivation index 2000.
+
+The payload tool `xlink-cli-bls` ships in the xlink image; copy it out once:
+
+```sh
+id=$(docker create img.qan.dev/qvmtest/xlink:latest)
+docker cp "$id":/usr/local/bin/xlink-cli-bls showcase/xlink-bls/xlink-cli-bls
+docker rm "$id"
+```
+
+Run it (add `--offline` to check the payload code without a chain):
+
+```sh
+RPC_URL=http://127.0.0.1:8545 /tmp/qvm-venv/bin/python showcase/xlink-bls/validate_bls_set_get.py
+```
+
+Passing run: one `PASS` row per check, ending with
+
+```
+14/14 checks passed
+```
+
+The script exits 1 if any check differs from its expectation. Do not run it
+while the `xlink-contract-eoa` app is deployed: both send from slot 1001.
+
+### xlink-spam: link many signers
+
+Generates a fresh mnemonic, then repeatedly starts a batch of xlink signer pods
+(one per wallet slot, from slot 0 up) from the chain's own xlink image. It
+waits for each pod to confirm its Link and BLS Link transactions, deletes the
+batch, and continues until `TOTAL` signers were linked.
+
+```sh
+TOTAL=20 BATCH=10 ./showcase/xlink-spam/spam.sh
+```
+
+Environment (all optional): `NAMESPACE` (`chaintest`), `BATCH` (`10`), `TOTAL`
+(`1000`), `TIMEOUT` seconds per batch (`300`), `RPC` (`http://el-1:8545`),
+`MNEMONIC_FILE` to reuse a mnemonic instead of generating one.
+
+Passing run: per batch `batch ok=N bad=0`, and at the end
+
+```
+done: sent=20 failed=0 (mnemonic at /tmp/tmp.XXXX, secret xlink-spam-mnemonic in chaintest)
+```
+
+A slot that does not confirm in time is reported as `!! slot N timeout` with
+its last log lines. Clean up when done: the Secret and the generated mnemonic
+file are left behind.
+
+```sh
+kubectl -n chaintest delete secret xlink-spam-mnemonic
+rm /tmp/tmp.XXXX          # the mnemonic path printed at the end
+```
+
+### QVM contract suites (Go)
+
+Go tests in `showcase/qvm-smartcontract` deploy and call QVM contracts in all
+14 languages. They need Go 1.26 or newer, `qvmctl` on `PATH` (or `QVMCTL_BIN`),
+and the compiler and precompiler images of the languages you test (see the
+build phase). Narrow every run with `QVMSC_LANGS` (for example `c,golang`).
+
+Environment shared by the live tests:
+
+| Variable | Meaning | Default |
+|----------|---------|---------|
+| `QVMSC_E2E=1` | enable the live tests | off |
+| `QVMSC_RPC` | JSON-RPC URL | `http://localhost:8545` |
+| `QVMSC_SLOTS` | wallet slots, e.g. `7,1002-1004` | `1-7` (use `1002-1004`) |
+| `QVMSC_LANGS` | language subset | all |
+| `QVMSC_SAMPLES` | the `test/smart-contract` directory of the `qvm/qvmctl` repo (required) | none |
+| `QVMSC_MNEMONIC_FILE` | chain mnemonic | `chain/secrets/mnemonic` |
+| `QVMSC_REGISTRY` | toolchain image registry | `img.qan.dev` |
+| `QVMSC_OUTDIR` | where deployed source PEMs are written | `showcase/qvm-smartcontract/pem` |
+| `QVMSC_LOGLEVEL` | `qvmctl deploy` log level | `debug` |
+
+Wallet slots 1002-1004 are the free ones (see the slot table in the contract
+showcase). Each language takes one wallet, so one test runs at a time.
+
+**Register sample, per language.** Deploys the `stdout` sample, calls
+`register user1` and `register user2`, and checks the contract's stdout and its
+`TOTALUSERS` and `USER_CURRENT` storage after each call:
+
+```sh
+cd showcase/qvm-smartcontract
+QVMSC_E2E=1 QVMSC_SLOTS=1002-1004 QVMSC_LANGS=c \
+QVMSC_SAMPLES=/path/to/qvmctl/test/smart-contract \
+  go test -count=1 -run '^TestQVMSmartContract$' -timeout 60m -v .
+```
+
+On the reference machine, `c` passes in about 60 s (deploy about 20 s, each
+register about 20 s).
+
+**Sample contracts with a scenario.** Four contracts (`counter`, `storage`,
+`token`, `voting`) in `contracts/`, each written in all 14 languages (see
+`contracts/README.md`). The test deploys each one and plays a scenario with an
+owner and a second wallet, checking the on-chain storage after every call,
+including calls that must revert. It needs two wallets per contract, so give it
+three slots. Narrow it with `QVMSC_CONTRACTS`:
+
+```sh
+QVMSC_E2E=1 QVMSC_SLOTS=1002-1004 QVMSC_LANGS=c QVMSC_CONTRACTS=counter \
+QVMSC_SAMPLES=/path/to/qvmctl/test/smart-contract \
+  go test -count=1 -run '^TestQVMContracts$' -timeout 40m -v .
+```
+
+`c/counter` passes in about 75 s. The full set (4 contracts x 14 languages) is
+56 deploys with many calls at about 12 to 20 s per transaction: hours, so
+narrow it.
+
+**Bare metal (no chain).** Compiles each contract with the toolchain images,
+then runs the binary on your machine with the environment the chain would
+give it, against an in-memory store: the scenario first, then edge cases
+(validation, injection, limits). Needs Docker and no chain:
+
+```sh
+QVMSC_BAREMETAL=1 QVMSC_LANGS=c QVMSC_CONTRACTS=counter \
+QVMSC_COMPILER_DIR=/path/to/compiler/repos \
+  go test -count=1 -run TestBareMetal -v .
+```
+
+`QVMSC_COMPILER_DIR` is the directory holding the compiler repos (it reads
+`<lang>/VERSION` to pick the image tag). `c/counter` passes in a few seconds.
+
+Stop the port-forward when done: `kill %1`.
+
 ## Appendix: component parameters
 
 Namespace `chaintest`; `N` is the participant index 1..7; `$DATA` is the host
