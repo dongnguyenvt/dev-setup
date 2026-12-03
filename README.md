@@ -26,8 +26,12 @@ by `ctr images import`.
 
 ```sh
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y curl ca-certificates git
+sudo apt install -y curl ca-certificates git python3 python3-venv python3-pip
 ```
+
+Python 3 is used by the chain operator scripts (mnemonic and node key
+derivation; the seed script creates a `chain/.venv` virtual environment) and
+by the contract showcase (`eth-account`). Ubuntu 24.04 ships Python 3.12.
 
 cgroup v2 with the systemd cgroup driver is the default on 24.04. Keep it.
 
@@ -220,9 +224,16 @@ docker pull docker.io/library/python:3.12-slim
 
 ## Bootstrap the chain
 
-All commands run from the generated chain bundle directory, against the
-single-node k3s cluster set up above (namespace `chaintest`, host data under
-`$HOME/data/pos`).
+The chain is deployed to the single-node k3s cluster set up above (namespace
+`chaintest`, host data under `$HOME/data/pos`). The `chain/` directory holds
+the operator scripts (`chain/scripts`) and the Kubernetes manifests
+(`chain/k8s`). Steps 0 to 4 run from inside `chain/`.
+
+Every manifest uses only images from the build phase or the public image list,
+all with `imagePullPolicy: IfNotPresent`, so nothing is pulled at deploy time.
+The EL runs `img.qan.dev/research/geth-integration:latest`, the QVM manager
+`img.qan.dev/qvmtest/qvm:latest` and the xlink signers
+`img.qan.dev/qvmtest/xlink:latest`.
 
 ### Chain parameters
 
@@ -235,6 +246,33 @@ single-node k3s cluster set up above (namespace `chaintest`, host data under
 | Fee recipient / withdrawal address | `0xeFcCD032b1e7FD0379337034abb59d98C84beb8d` |
 | Gas limit | `60000000` |
 | Genesis time | seed time + 60 s (override with `GENESIS_OFFSET_SECONDS`; see [Genesis time offset](#genesis-time-offset)) |
+
+### 0. Prepare
+
+The manifests pin pods to one node and mount host data from one directory.
+Point them at this machine once (defaults: the single Ready node reported by
+`kubectl`, and `$HOME/data/pos`):
+
+```sh
+export KUBECONFIG=/absolute/path/to/kubeconfig
+cd chain
+./scripts/localize.sh                       # or: ./scripts/localize.sh <node> <host-data-dir>
+```
+
+It rewrites the node name and host data path in `k8s/` and `scripts/`. It has
+nothing left to change on a second run; `git checkout chain/` resets the
+bundle.
+
+Create the chain mnemonic (24 BIP-39 words, one line, mode 600). `01-seed.sh`
+also accepts an existing mnemonic file, and creates one itself if none is
+given:
+
+```sh
+python3 scripts/mnemonic_gen.py -o secrets/mnemonic
+```
+
+Keep it: the same mnemonic derives the validators, EL node keys, xlink signers
+and test wallets. `chain/secrets/` is git-ignored.
 
 ### 1. Generate genesis
 
@@ -250,7 +288,7 @@ export KUBECONFIG=/absolute/path/to/kubeconfig
 kubectl config current-context        # must print: default
 kubectl get nodes
 
-./scripts/01-seed.sh [/path/to/mnemonic.txt]
+./scripts/01-seed.sh secrets/mnemonic
 ```
 
 Prompts:
@@ -260,13 +298,13 @@ Prompts:
 | Mnemonic file | the path argument; 12/15/18/21/24 BIP-39 words |
 | JWT file | `secrets/jwt`; created with `openssl rand -hex 32` if absent |
 | Keystore password | `secrets/keystore-pass`; empty input generates a random one |
-| Registry credentials | The script requires `REGISTRY_PASSWORD`; use a dummy value (e.g. `dummy`). No registry is contacted: all images are the local prebuilt ones |
+| Registry credentials | server `img.qan.dev`, user and password `dummy` (override with `REGISTRY_SERVER`, `REGISTRY_USERNAME`, `REGISTRY_PASSWORD`). No registry is contacted: all images are the local prebuilt ones |
 | Genesis time | now + 60 s (see [Genesis time offset](#genesis-time-offset)) |
 
 Without a TTY, seed keeps existing objects, reads defaults from the
 environment (`MNEMONIC_FILE`, `JWT_FILE`, `KEYSTORE_PASSWORD_FILE`,
-`REGISTRY_PASSWORD`, `GENESIS_OFFSET_SECONDS`) and exits 1 if a required value
-is missing.
+`GENESIS_OFFSET_SECONDS`) and exits 1 if a required value (the mnemonic) is
+missing.
 
 **Run the genesis Job.** Generates the execution and consensus genesis and the
 BLS enrollment of all genesis validators:
@@ -328,22 +366,12 @@ again:
 
 ### 3. Start the chain
 
-> **TODO:** the script details in this step (the `sed`-stripped copy of the
-> apply script and the ordered list below) are provisional. Rewrite them once
-> the actual scripts are checked into this repo.
-
 Bring up the validator keys, 7 execution/consensus/validator nodes, Valkey, the
 QVM manager, the Dora explorer, the xlink signers and the test workloads on
-the local k3s cluster.
-
-The apply script also deploys the Librescan explorer, which this setup does
-not use and whose images are not built here. Strip those lines into a lean
-copy and run that instead (run from the bundle directory, with a clean
-environment):
+the local k3s cluster. Run it from the bundle with a clean environment:
 
 ```sh
-sed -e '/librescan/d' -e "s|^cd .*|cd $PWD|" scripts/02-apply.sh > /tmp/02-apply-lean.sh
-env -i PATH="$PATH" HOME="$HOME" KUBECONFIG="${KUBECONFIG:-}" bash /tmp/02-apply-lean.sh
+env -i PATH="$PATH" HOME="$HOME" KUBECONFIG="${KUBECONFIG:-}" ./scripts/02-apply.sh
 ```
 
 If `$HOME/data/pos` still holds data from an earlier run, wipe it first
@@ -371,6 +399,8 @@ On a fast machine the whole run takes about 3 minutes. It ends with:
 ```
 02-apply.sh: chain, explorers, xlink signers, and send-fund applied.
 ```
+
+(The message says "explorers" for the Dora explorer.)
 
 ### 4. Verify the chain is running
 
@@ -597,7 +627,7 @@ complete. Host data is root-owned; wipe it with `sudo`.
 | `QAN_LOGLEVEL` | `debug` |
 | `QAN_QVM_MGR_ENDPOINT` | `qvmm:50006` |
 
-### EL: `el-N` (`img.qan.dev/qvmtest/geth:latest`)
+### EL: `el-N` (`img.qan.dev/research/geth-integration:latest`)
 
 Configured only through environment variables (no CLI args).
 

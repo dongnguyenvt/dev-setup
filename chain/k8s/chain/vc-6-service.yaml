@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: vc-6
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: vc
+    app.kubernetes.io/instance: vc-6
+    app.kubernetes.io/part-of: private-pos
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/instance: vc-6
+  ports:
+    - { name: http, port: 5062, targetPort: 5062 }

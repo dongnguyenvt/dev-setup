@@ -1,0 +1,102 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dora-config
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: dora
+    app.kubernetes.io/part-of: private-pos
+data:
+  config.yaml: |
+    logging:
+      outputLevel: info
+    chain:
+      displayName: Private PoS
+      configPath: /shared/genesis/config.yaml
+    server:
+      host: 0.0.0.0
+      port: "8080"
+    frontend:
+      enabled: true
+      siteName: Dora
+      siteSubtitle: Private PoS
+      ethExplorerLink: "http://localhost:3000"
+      validatorNamesYaml: /config/validator-names.yaml
+      showSubmitDeposit: false
+      showSubmitElRequests: false
+      disableDasGuardianCheck: true
+    beaconapi:
+      endpoints:
+      - name: cl-1
+        url: http://cl-1:4000
+        priority: 1
+        archive: true
+      - name: cl-2
+        url: http://cl-2:4000
+        priority: 2
+        archive: true
+      - name: cl-3
+        url: http://cl-3:4000
+        priority: 3
+        archive: true
+      - name: cl-4
+        url: http://cl-4:4000
+        priority: 4
+        archive: true
+      - name: cl-5
+        url: http://cl-5:4000
+        priority: 5
+        archive: true
+      - name: cl-6
+        url: http://cl-6:4000
+        priority: 6
+        archive: true
+      - name: cl-7
+        url: http://cl-7:4000
+        priority: 7
+        archive: true
+      localCacheSize: 100
+    executionapi:
+      endpoints:
+      - name: el-1
+        url: http://el-1:8545
+      - name: el-2
+        url: http://el-2:8545
+      - name: el-3
+        url: http://el-3:8545
+      - name: el-4
+        url: http://el-4:8545
+      - name: el-5
+        url: http://el-5:8545
+      - name: el-6
+        url: http://el-6:8545
+      - name: el-7
+        url: http://el-7:8545
+      logBatchSize: 1000
+      depositDeployBlock: 0
+      electraDeployBlock: 0
+      genesisConfig: /shared/genesis/genesis.json
+    indexer:
+      inMemoryEpochs: 3
+      activityHistoryLength: 6
+      disableSynchronizer: false
+      syncEpochCooldown: 2
+      maxParallelValidatorSetRequests: 1
+    mevIndexer:
+      relays: []
+    executionIndexer:
+      enabled: false
+    database:
+      engine: sqlite
+      sqlite:
+        file: /data/dora/dora.sqlite
+    blockDb:
+      engine: none
+  validator-names.yaml: |
+    0-15: participant-1
+    16-31: participant-2
+    32-47: participant-3
+    48-63: participant-4
+    64-79: participant-5
+    80-95: participant-6
+    96-111: participant-7

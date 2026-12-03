@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: qvmm
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: qvmm
+    app.kubernetes.io/part-of: private-pos
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qvmm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: qvmm
+        app.kubernetes.io/part-of: private-pos
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: qvmm
+          image: img.qan.dev/qvmtest/qvm:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            privileged: true
+          command: ["/app/qvmm"]
+          args:
+            - -loglevel
+            - debug
+            - -noVM
+            - "4"
+            - -p
+            - "50006"
+            - -registry
+            - img.qan.dev
+            - -m
+            - "1073741824"
+            - -credFile
+            - /app/docker.json
+            - -containerdSocket
+            - /run/containerd/containerd.sock
+            - -prePull
+            - golang,c,cxx,javascript,typescript,python
+            - -redisAddr
+            - valkey:6379
+            - -redisDB
+            - "0"
+            - -redisCacheTTL
+            - 2h
+          env:
+            - name: QAN_QVMM_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: valkey
+                  key: redis-password
+            - { name: QVM_RESOLV_CONF, value: /etc/qvm-resolv.conf }
+          volumeMounts:
+            - { name: resolvconf, mountPath: /etc/qvm-resolv.conf }
+            - { name: containerd, mountPath: /run/containerd }
+            - { name: tmp, mountPath: /tmp }
+            - name: docker-config
+              mountPath: /app/docker.json
+              subPath: .dockerconfigjson
+              readOnly: true
+            - { name: containerd-lib, mountPath: /var/lib/containerd }
+      volumes:
+        - name: resolvconf
+          hostPath: { path: /etc/resolv.conf, type: File }
+        - name: containerd
+          hostPath: { path: /run/containerd, type: Directory }
+        - name: tmp
+          hostPath: { path: /tmp, type: Directory }
+        - name: docker-config
+          secret:
+            secretName: regcred
+            items:
+              - { key: .dockerconfigjson, path: .dockerconfigjson }
+        - name: containerd-lib
+          hostPath: { path: /var/lib/containerd, type: Directory }

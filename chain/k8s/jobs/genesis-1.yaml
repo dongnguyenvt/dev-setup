@@ -1,0 +1,2650 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: genesis-1
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: genesis
+    app.kubernetes.io/instance: genesis-1
+    app.kubernetes.io/part-of: private-pos
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: genesis
+        app.kubernetes.io/instance: genesis-1
+        app.kubernetes.io/part-of: private-pos
+    spec:
+      nodeName: ryzen5
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      initContainers:
+        # Per-validator XLINK BLS inputs (EIP-2334 signing key + PQ seed), kept in the memory-backed xlink-bls volume.
+        - name: xlink-keys
+          image: ethpandaops/ethereum-genesis-generator:6.2.3
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              N=$((NUM_PARTICIPANTS * VALIDATORS_PER_NODE))
+              KEYS=/xlink-bls/keys
+              rm -rf "$KEYS"
+              cat > /xlink-bls/bip39_english.txt <<'BIP39_WORDLIST'
+              abandon
+              ability
+              able
+              about
+              above
+              absent
+              absorb
+              abstract
+              absurd
+              abuse
+              access
+              accident
+              account
+              accuse
+              achieve
+              acid
+              acoustic
+              acquire
+              across
+              act
+              action
+              actor
+              actress
+              actual
+              adapt
+              add
+              addict
+              address
+              adjust
+              admit
+              adult
+              advance
+              advice
+              aerobic
+              affair
+              afford
+              afraid
+              again
+              age
+              agent
+              agree
+              ahead
+              aim
+              air
+              airport
+              aisle
+              alarm
+              album
+              alcohol
+              alert
+              alien
+              all
+              alley
+              allow
+              almost
+              alone
+              alpha
+              already
+              also
+              alter
+              always
+              amateur
+              amazing
+              among
+              amount
+              amused
+              analyst
+              anchor
+              ancient
+              anger
+              angle
+              angry
+              animal
+              ankle
+              announce
+              annual
+              another
+              answer
+              antenna
+              antique
+              anxiety
+              any
+              apart
+              apology
+              appear
+              apple
+              approve
+              april
+              arch
+              arctic
+              area
+              arena
+              argue
+              arm
+              armed
+              armor
+              army
+              around
+              arrange
+              arrest
+              arrive
+              arrow
+              art
+              artefact
+              artist
+              artwork
+              ask
+              aspect
+              assault
+              asset
+              assist
+              assume
+              asthma
+              athlete
+              atom
+              attack
+              attend
+              attitude
+              attract
+              auction
+              audit
+              august
+              aunt
+              author
+              auto
+              autumn
+              average
+              avocado
+              avoid
+              awake
+              aware
+              away
+              awesome
+              awful
+              awkward
+              axis
+              baby
+              bachelor
+              bacon
+              badge
+              bag
+              balance
+              balcony
+              ball
+              bamboo
+              banana
+              banner
+              bar
+              barely
+              bargain
+              barrel
+              base
+              basic
+              basket
+              battle
+              beach
+              bean
+              beauty
+              because
+              become
+              beef
+              before
+              begin
+              behave
+              behind
+              believe
+              below
+              belt
+              bench
+              benefit
+              best
+              betray
+              better
+              between
+              beyond
+              bicycle
+              bid
+              bike
+              bind
+              biology
+              bird
+              birth
+              bitter
+              black
+              blade
+              blame
+              blanket
+              blast
+              bleak
+              bless
+              blind
+              blood
+              blossom
+              blouse
+              blue
+              blur
+              blush
+              board
+              boat
+              body
+              boil
+              bomb
+              bone
+              bonus
+              book
+              boost
+              border
+              boring
+              borrow
+              boss
+              bottom
+              bounce
+              box
+              boy
+              bracket
+              brain
+              brand
+              brass
+              brave
+              bread
+              breeze
+              brick
+              bridge
+              brief
+              bright
+              bring
+              brisk
+              broccoli
+              broken
+              bronze
+              broom
+              brother
+              brown
+              brush
+              bubble
+              buddy
+              budget
+              buffalo
+              build
+              bulb
+              bulk
+              bullet
+              bundle
+              bunker
+              burden
+              burger
+              burst
+              bus
+              business
+              busy
+              butter
+              buyer
+              buzz
+              cabbage
+              cabin
+              cable
+              cactus
+              cage
+              cake
+              call
+              calm
+              camera
+              camp
+              can
+              canal
+              cancel
+              candy
+              cannon
+              canoe
+              canvas
+              canyon
+              capable
+              capital
+              captain
+              car
+              carbon
+              card
+              cargo
+              carpet
+              carry
+              cart
+              case
+              cash
+              casino
+              castle
+              casual
+              cat
+              catalog
+              catch
+              category
+              cattle
+              caught
+              cause
+              caution
+              cave
+              ceiling
+              celery
+              cement
+              census
+              century
+              cereal
+              certain
+              chair
+              chalk
+              champion
+              change
+              chaos
+              chapter
+              charge
+              chase
+              chat
+              cheap
+              check
+              cheese
+              chef
+              cherry
+              chest
+              chicken
+              chief
+              child
+              chimney
+              choice
+              choose
+              chronic
+              chuckle
+              chunk
+              churn
+              cigar
+              cinnamon
+              circle
+              citizen
+              city
+              civil
+              claim
+              clap
+              clarify
+              claw
+              clay
+              clean
+              clerk
+              clever
+              click
+              client
+              cliff
+              climb
+              clinic
+              clip
+              clock
+              clog
+              close
+              cloth
+              cloud
+              clown
+              club
+              clump
+              cluster
+              clutch
+              coach
+              coast
+              coconut
+              code
+              coffee
+              coil
+              coin
+              collect
+              color
+              column
+              combine
+              come
+              comfort
+              comic
+              common
+              company
+              concert
+              conduct
+              confirm
+              congress
+              connect
+              consider
+              control
+              convince
+              cook
+              cool
+              copper
+              copy
+              coral
+              core
+              corn
+              correct
+              cost
+              cotton
+              couch
+              country
+              couple
+              course
+              cousin
+              cover
+              coyote
+              crack
+              cradle
+              craft
+              cram
+              crane
+              crash
+              crater
+              crawl
+              crazy
+              cream
+              credit
+              creek
+              crew
+              cricket
+              crime
+              crisp
+              critic
+              crop
+              cross
+              crouch
+              crowd
+              crucial
+              cruel
+              cruise
+              crumble
+              crunch
+              crush
+              cry
+              crystal
+              cube
+              culture
+              cup
+              cupboard
+              curious
+              current
+              curtain
+              curve
+              cushion
+              custom
+              cute
+              cycle
+              dad
+              damage
+              damp
+              dance
+              danger
+              daring
+              dash
+              daughter
+              dawn
+              day
+              deal
+              debate
+              debris
+              decade
+              december
+              decide
+              decline
+              decorate
+              decrease
+              deer
+              defense
+              define
+              defy
+              degree
+              delay
+              deliver
+              demand
+              demise
+              denial
+              dentist
+              deny
+              depart
+              depend
+              deposit
+              depth
+              deputy
+              derive
+              describe
+              desert
+              design
+              desk
+              despair
+              destroy
+              detail
+              detect
+              develop
+              device
+              devote
+              diagram
+              dial
+              diamond
+              diary
+              dice
+              diesel
+              diet
+              differ
+              digital
+              dignity
+              dilemma
+              dinner
+              dinosaur
+              direct
+              dirt
+              disagree
+              discover
+              disease
+              dish
+              dismiss
+              disorder
+              display
+              distance
+              divert
+              divide
+              divorce
+              dizzy
+              doctor
+              document
+              dog
+              doll
+              dolphin
+              domain
+              donate
+              donkey
+              donor
+              door
+              dose
+              double
+              dove
+              draft
+              dragon
+              drama
+              drastic
+              draw
+              dream
+              dress
+              drift
+              drill
+              drink
+              drip
+              drive
+              drop
+              drum
+              dry
+              duck
+              dumb
+              dune
+              during
+              dust
+              dutch
+              duty
+              dwarf
+              dynamic
+              eager
+              eagle
+              early
+              earn
+              earth
+              easily
+              east
+              easy
+              echo
+              ecology
+              economy
+              edge
+              edit
+              educate
+              effort
+              egg
+              eight
+              either
+              elbow
+              elder
+              electric
+              elegant
+              element
+              elephant
+              elevator
+              elite
+              else
+              embark
+              embody
+              embrace
+              emerge
+              emotion
+              employ
+              empower
+              empty
+              enable
+              enact
+              end
+              endless
+              endorse
+              enemy
+              energy
+              enforce
+              engage
+              engine
+              enhance
+              enjoy
+              enlist
+              enough
+              enrich
+              enroll
+              ensure
+              enter
+              entire
+              entry
+              envelope
+              episode
+              equal
+              equip
+              era
+              erase
+              erode
+              erosion
+              error
+              erupt
+              escape
+              essay
+              essence
+              estate
+              eternal
+              ethics
+              evidence
+              evil
+              evoke
+              evolve
+              exact
+              example
+              excess
+              exchange
+              excite
+              exclude
+              excuse
+              execute
+              exercise
+              exhaust
+              exhibit
+              exile
+              exist
+              exit
+              exotic
+              expand
+              expect
+              expire
+              explain
+              expose
+              express
+              extend
+              extra
+              eye
+              eyebrow
+              fabric
+              face
+              faculty
+              fade
+              faint
+              faith
+              fall
+              false
+              fame
+              family
+              famous
+              fan
+              fancy
+              fantasy
+              farm
+              fashion
+              fat
+              fatal
+              father
+              fatigue
+              fault
+              favorite
+              feature
+              february
+              federal
+              fee
+              feed
+              feel
+              female
+              fence
+              festival
+              fetch
+              fever
+              few
+              fiber
+              fiction
+              field
+              figure
+              file
+              film
+              filter
+              final
+              find
+              fine
+              finger
+              finish
+              fire
+              firm
+              first
+              fiscal
+              fish
+              fit
+              fitness
+              fix
+              flag
+              flame
+              flash
+              flat
+              flavor
+              flee
+              flight
+              flip
+              float
+              flock
+              floor
+              flower
+              fluid
+              flush
+              fly
+              foam
+              focus
+              fog
+              foil
+              fold
+              follow
+              food
+              foot
+              force
+              forest
+              forget
+              fork
+              fortune
+              forum
+              forward
+              fossil
+              foster
+              found
+              fox
+              fragile
+              frame
+              frequent
+              fresh
+              friend
+              fringe
+              frog
+              front
+              frost
+              frown
+              frozen
+              fruit
+              fuel
+              fun
+              funny
+              furnace
+              fury
+              future
+              gadget
+              gain
+              galaxy
+              gallery
+              game
+              gap
+              garage
+              garbage
+              garden
+              garlic
+              garment
+              gas
+              gasp
+              gate
+              gather
+              gauge
+              gaze
+              general
+              genius
+              genre
+              gentle
+              genuine
+              gesture
+              ghost
+              giant
+              gift
+              giggle
+              ginger
+              giraffe
+              girl
+              give
+              glad
+              glance
+              glare
+              glass
+              glide
+              glimpse
+              globe
+              gloom
+              glory
+              glove
+              glow
+              glue
+              goat
+              goddess
+              gold
+              good
+              goose
+              gorilla
+              gospel
+              gossip
+              govern
+              gown
+              grab
+              grace
+              grain
+              grant
+              grape
+              grass
+              gravity
+              great
+              green
+              grid
+              grief
+              grit
+              grocery
+              group
+              grow
+              grunt
+              guard
+              guess
+              guide
+              guilt
+              guitar
+              gun
+              gym
+              habit
+              hair
+              half
+              hammer
+              hamster
+              hand
+              happy
+              harbor
+              hard
+              harsh
+              harvest
+              hat
+              have
+              hawk
+              hazard
+              head
+              health
+              heart
+              heavy
+              hedgehog
+              height
+              hello
+              helmet
+              help
+              hen
+              hero
+              hidden
+              high
+              hill
+              hint
+              hip
+              hire
+              history
+              hobby
+              hockey
+              hold
+              hole
+              holiday
+              hollow
+              home
+              honey
+              hood
+              hope
+              horn
+              horror
+              horse
+              hospital
+              host
+              hotel
+              hour
+              hover
+              hub
+              huge
+              human
+              humble
+              humor
+              hundred
+              hungry
+              hunt
+              hurdle
+              hurry
+              hurt
+              husband
+              hybrid
+              ice
+              icon
+              idea
+              identify
+              idle
+              ignore
+              ill
+              illegal
+              illness
+              image
+              imitate
+              immense
+              immune
+              impact
+              impose
+              improve
+              impulse
+              inch
+              include
+              income
+              increase
+              index
+              indicate
+              indoor
+              industry
+              infant
+              inflict
+              inform
+              inhale
+              inherit
+              initial
+              inject
+              injury
+              inmate
+              inner
+              innocent
+              input
+              inquiry
+              insane
+              insect
+              inside
+              inspire
+              install
+              intact
+              interest
+              into
+              invest
+              invite
+              involve
+              iron
+              island
+              isolate
+              issue
+              item
+              ivory
+              jacket
+              jaguar
+              jar
+              jazz
+              jealous
+              jeans
+              jelly
+              jewel
+              job
+              join
+              joke
+              journey
+              joy
+              judge
+              juice
+              jump
+              jungle
+              junior
+              junk
+              just
+              kangaroo
+              keen
+              keep
+              ketchup
+              key
+              kick
+              kid
+              kidney
+              kind
+              kingdom
+              kiss
+              kit
+              kitchen
+              kite
+              kitten
+              kiwi
+              knee
+              knife
+              knock
+              know
+              lab
+              label
+              labor
+              ladder
+              lady
+              lake
+              lamp
+              language
+              laptop
+              large
+              later
+              latin
+              laugh
+              laundry
+              lava
+              law
+              lawn
+              lawsuit
+              layer
+              lazy
+              leader
+              leaf
+              learn
+              leave
+              lecture
+              left
+              leg
+              legal
+              legend
+              leisure
+              lemon
+              lend
+              length
+              lens
+              leopard
+              lesson
+              letter
+              level
+              liar
+              liberty
+              library
+              license
+              life
+              lift
+              light
+              like
+              limb
+              limit
+              link
+              lion
+              liquid
+              list
+              little
+              live
+              lizard
+              load
+              loan
+              lobster
+              local
+              lock
+              logic
+              lonely
+              long
+              loop
+              lottery
+              loud
+              lounge
+              love
+              loyal
+              lucky
+              luggage
+              lumber
+              lunar
+              lunch
+              luxury
+              lyrics
+              machine
+              mad
+              magic
+              magnet
+              maid
+              mail
+              main
+              major
+              make
+              mammal
+              man
+              manage
+              mandate
+              mango
+              mansion
+              manual
+              maple
+              marble
+              march
+              margin
+              marine
+              market
+              marriage
+              mask
+              mass
+              master
+              match
+              material
+              math
+              matrix
+              matter
+              maximum
+              maze
+              meadow
+              mean
+              measure
+              meat
+              mechanic
+              medal
+              media
+              melody
+              melt
+              member
+              memory
+              mention
+              menu
+              mercy
+              merge
+              merit
+              merry
+              mesh
+              message
+              metal
+              method
+              middle
+              midnight
+              milk
+              million
+              mimic
+              mind
+              minimum
+              minor
+              minute
+              miracle
+              mirror
+              misery
+              miss
+              mistake
+              mix
+              mixed
+              mixture
+              mobile
+              model
+              modify
+              mom
+              moment
+              monitor
+              monkey
+              monster
+              month
+              moon
+              moral
+              more
+              morning
+              mosquito
+              mother
+              motion
+              motor
+              mountain
+              mouse
+              move
+              movie
+              much
+              muffin
+              mule
+              multiply
+              muscle
+              museum
+              mushroom
+              music
+              must
+              mutual
+              myself
+              mystery
+              myth
+              naive
+              name
+              napkin
+              narrow
+              nasty
+              nation
+              nature
+              near
+              neck
+              need
+              negative
+              neglect
+              neither
+              nephew
+              nerve
+              nest
+              net
+              network
+              neutral
+              never
+              news
+              next
+              nice
+              night
+              noble
+              noise
+              nominee
+              noodle
+              normal
+              north
+              nose
+              notable
+              note
+              nothing
+              notice
+              novel
+              now
+              nuclear
+              number
+              nurse
+              nut
+              oak
+              obey
+              object
+              oblige
+              obscure
+              observe
+              obtain
+              obvious
+              occur
+              ocean
+              october
+              odor
+              off
+              offer
+              office
+              often
+              oil
+              okay
+              old
+              olive
+              olympic
+              omit
+              once
+              one
+              onion
+              online
+              only
+              open
+              opera
+              opinion
+              oppose
+              option
+              orange
+              orbit
+              orchard
+              order
+              ordinary
+              organ
+              orient
+              original
+              orphan
+              ostrich
+              other
+              outdoor
+              outer
+              output
+              outside
+              oval
+              oven
+              over
+              own
+              owner
+              oxygen
+              oyster
+              ozone
+              pact
+              paddle
+              page
+              pair
+              palace
+              palm
+              panda
+              panel
+              panic
+              panther
+              paper
+              parade
+              parent
+              park
+              parrot
+              party
+              pass
+              patch
+              path
+              patient
+              patrol
+              pattern
+              pause
+              pave
+              payment
+              peace
+              peanut
+              pear
+              peasant
+              pelican
+              pen
+              penalty
+              pencil
+              people
+              pepper
+              perfect
+              permit
+              person
+              pet
+              phone
+              photo
+              phrase
+              physical
+              piano
+              picnic
+              picture
+              piece
+              pig
+              pigeon
+              pill
+              pilot
+              pink
+              pioneer
+              pipe
+              pistol
+              pitch
+              pizza
+              place
+              planet
+              plastic
+              plate
+              play
+              please
+              pledge
+              pluck
+              plug
+              plunge
+              poem
+              poet
+              point
+              polar
+              pole
+              police
+              pond
+              pony
+              pool
+              popular
+              portion
+              position
+              possible
+              post
+              potato
+              pottery
+              poverty
+              powder
+              power
+              practice
+              praise
+              predict
+              prefer
+              prepare
+              present
+              pretty
+              prevent
+              price
+              pride
+              primary
+              print
+              priority
+              prison
+              private
+              prize
+              problem
+              process
+              produce
+              profit
+              program
+              project
+              promote
+              proof
+              property
+              prosper
+              protect
+              proud
+              provide
+              public
+              pudding
+              pull
+              pulp
+              pulse
+              pumpkin
+              punch
+              pupil
+              puppy
+              purchase
+              purity
+              purpose
+              purse
+              push
+              put
+              puzzle
+              pyramid
+              quality
+              quantum
+              quarter
+              question
+              quick
+              quit
+              quiz
+              quote
+              rabbit
+              raccoon
+              race
+              rack
+              radar
+              radio
+              rail
+              rain
+              raise
+              rally
+              ramp
+              ranch
+              random
+              range
+              rapid
+              rare
+              rate
+              rather
+              raven
+              raw
+              razor
+              ready
+              real
+              reason
+              rebel
+              rebuild
+              recall
+              receive
+              recipe
+              record
+              recycle
+              reduce
+              reflect
+              reform
+              refuse
+              region
+              regret
+              regular
+              reject
+              relax
+              release
+              relief
+              rely
+              remain
+              remember
+              remind
+              remove
+              render
+              renew
+              rent
+              reopen
+              repair
+              repeat
+              replace
+              report
+              require
+              rescue
+              resemble
+              resist
+              resource
+              response
+              result
+              retire
+              retreat
+              return
+              reunion
+              reveal
+              review
+              reward
+              rhythm
+              rib
+              ribbon
+              rice
+              rich
+              ride
+              ridge
+              rifle
+              right
+              rigid
+              ring
+              riot
+              ripple
+              risk
+              ritual
+              rival
+              river
+              road
+              roast
+              robot
+              robust
+              rocket
+              romance
+              roof
+              rookie
+              room
+              rose
+              rotate
+              rough
+              round
+              route
+              royal
+              rubber
+              rude
+              rug
+              rule
+              run
+              runway
+              rural
+              sad
+              saddle
+              sadness
+              safe
+              sail
+              salad
+              salmon
+              salon
+              salt
+              salute
+              same
+              sample
+              sand
+              satisfy
+              satoshi
+              sauce
+              sausage
+              save
+              say
+              scale
+              scan
+              scare
+              scatter
+              scene
+              scheme
+              school
+              science
+              scissors
+              scorpion
+              scout
+              scrap
+              screen
+              script
+              scrub
+              sea
+              search
+              season
+              seat
+              second
+              secret
+              section
+              security
+              seed
+              seek
+              segment
+              select
+              sell
+              seminar
+              senior
+              sense
+              sentence
+              series
+              service
+              session
+              settle
+              setup
+              seven
+              shadow
+              shaft
+              shallow
+              share
+              shed
+              shell
+              sheriff
+              shield
+              shift
+              shine
+              ship
+              shiver
+              shock
+              shoe
+              shoot
+              shop
+              short
+              shoulder
+              shove
+              shrimp
+              shrug
+              shuffle
+              shy
+              sibling
+              sick
+              side
+              siege
+              sight
+              sign
+              silent
+              silk
+              silly
+              silver
+              similar
+              simple
+              since
+              sing
+              siren
+              sister
+              situate
+              six
+              size
+              skate
+              sketch
+              ski
+              skill
+              skin
+              skirt
+              skull
+              slab
+              slam
+              sleep
+              slender
+              slice
+              slide
+              slight
+              slim
+              slogan
+              slot
+              slow
+              slush
+              small
+              smart
+              smile
+              smoke
+              smooth
+              snack
+              snake
+              snap
+              sniff
+              snow
+              soap
+              soccer
+              social
+              sock
+              soda
+              soft
+              solar
+              soldier
+              solid
+              solution
+              solve
+              someone
+              song
+              soon
+              sorry
+              sort
+              soul
+              sound
+              soup
+              source
+              south
+              space
+              spare
+              spatial
+              spawn
+              speak
+              special
+              speed
+              spell
+              spend
+              sphere
+              spice
+              spider
+              spike
+              spin
+              spirit
+              split
+              spoil
+              sponsor
+              spoon
+              sport
+              spot
+              spray
+              spread
+              spring
+              spy
+              square
+              squeeze
+              squirrel
+              stable
+              stadium
+              staff
+              stage
+              stairs
+              stamp
+              stand
+              start
+              state
+              stay
+              steak
+              steel
+              stem
+              step
+              stereo
+              stick
+              still
+              sting
+              stock
+              stomach
+              stone
+              stool
+              story
+              stove
+              strategy
+              street
+              strike
+              strong
+              struggle
+              student
+              stuff
+              stumble
+              style
+              subject
+              submit
+              subway
+              success
+              such
+              sudden
+              suffer
+              sugar
+              suggest
+              suit
+              summer
+              sun
+              sunny
+              sunset
+              super
+              supply
+              supreme
+              sure
+              surface
+              surge
+              surprise
+              surround
+              survey
+              suspect
+              sustain
+              swallow
+              swamp
+              swap
+              swarm
+              swear
+              sweet
+              swift
+              swim
+              swing
+              switch
+              sword
+              symbol
+              symptom
+              syrup
+              system
+              table
+              tackle
+              tag
+              tail
+              talent
+              talk
+              tank
+              tape
+              target
+              task
+              taste
+              tattoo
+              taxi
+              teach
+              team
+              tell
+              ten
+              tenant
+              tennis
+              tent
+              term
+              test
+              text
+              thank
+              that
+              theme
+              then
+              theory
+              there
+              they
+              thing
+              this
+              thought
+              three
+              thrive
+              throw
+              thumb
+              thunder
+              ticket
+              tide
+              tiger
+              tilt
+              timber
+              time
+              tiny
+              tip
+              tired
+              tissue
+              title
+              toast
+              tobacco
+              today
+              toddler
+              toe
+              together
+              toilet
+              token
+              tomato
+              tomorrow
+              tone
+              tongue
+              tonight
+              tool
+              tooth
+              top
+              topic
+              topple
+              torch
+              tornado
+              tortoise
+              toss
+              total
+              tourist
+              toward
+              tower
+              town
+              toy
+              track
+              trade
+              traffic
+              tragic
+              train
+              transfer
+              trap
+              trash
+              travel
+              tray
+              treat
+              tree
+              trend
+              trial
+              tribe
+              trick
+              trigger
+              trim
+              trip
+              trophy
+              trouble
+              truck
+              true
+              truly
+              trumpet
+              trust
+              truth
+              try
+              tube
+              tuition
+              tumble
+              tuna
+              tunnel
+              turkey
+              turn
+              turtle
+              twelve
+              twenty
+              twice
+              twin
+              twist
+              two
+              type
+              typical
+              ugly
+              umbrella
+              unable
+              unaware
+              uncle
+              uncover
+              under
+              undo
+              unfair
+              unfold
+              unhappy
+              uniform
+              unique
+              unit
+              universe
+              unknown
+              unlock
+              until
+              unusual
+              unveil
+              update
+              upgrade
+              uphold
+              upon
+              upper
+              upset
+              urban
+              urge
+              usage
+              use
+              used
+              useful
+              useless
+              usual
+              utility
+              vacant
+              vacuum
+              vague
+              valid
+              valley
+              valve
+              van
+              vanish
+              vapor
+              various
+              vast
+              vault
+              vehicle
+              velvet
+              vendor
+              venture
+              venue
+              verb
+              verify
+              version
+              very
+              vessel
+              veteran
+              viable
+              vibrant
+              vicious
+              victory
+              video
+              view
+              village
+              vintage
+              violin
+              virtual
+              virus
+              visa
+              visit
+              visual
+              vital
+              vivid
+              vocal
+              voice
+              void
+              volcano
+              volume
+              vote
+              voyage
+              wage
+              wagon
+              wait
+              walk
+              wall
+              walnut
+              want
+              warfare
+              warm
+              warrior
+              wash
+              wasp
+              waste
+              water
+              wave
+              way
+              wealth
+              weapon
+              wear
+              weasel
+              weather
+              web
+              wedding
+              weekend
+              weird
+              welcome
+              west
+              wet
+              whale
+              what
+              wheat
+              wheel
+              when
+              where
+              whip
+              whisper
+              wide
+              width
+              wife
+              wild
+              will
+              win
+              window
+              wine
+              wing
+              wink
+              winner
+              winter
+              wire
+              wisdom
+              wise
+              wish
+              witness
+              wolf
+              woman
+              wonder
+              wood
+              wool
+              word
+              work
+              world
+              worry
+              worth
+              wrap
+              wreck
+              wrestle
+              wrist
+              write
+              wrong
+              yard
+              year
+              yellow
+              you
+              young
+              youth
+              zebra
+              zero
+              zone
+              zoo
+              BIP39_WORDLIST
+              python3 -I - /secret/mnemonic "$N" "$KEYS" /xlink-bls/bip39_english.txt <<'XLINK_BLS_KEYS_PY'
+              #!/usr/bin/env python3
+              """Derive the per-validator XLINK BLS inputs from the genesis mnemonic.
+
+              Usage: xlink-bls-keys.py <mnemonic-file> <count> <out-dir> <bip39-wordlist>
+
+              For validator i (0 <= i < count) this writes two files into <out-dir>, mode 0600:
+                <i>.ec  BLS12-381 secret key, hex. EIP-2334 path m/12381/3600/i/0/0, the same
+                        key the genesis generator uses for validator i's deposit pubkey.
+                <i>.pq  32-byte ML-DSA-65 seed, hex. Exactly what xlink-cli-bls derives with
+                        -mnemonic -index i (default -deriv m/44'/60'/0'/0/%v): HKDF-SHA3-256 with
+                        secret = BIP-39 entropy (256 bits, checksum dropped), salt = that path,
+                        info = "QAN_XLINK" (xlinkbls.DerivePqPrivateKeyFromMnemonic).
+
+              Stdlib only: it runs in the genesis generator image, which has no BLS library.
+              """
+
+              import hashlib
+              import hmac
+              import os
+              import sys
+
+              BLS_R = 0x73EDA753299D7D483339D80809A1D80553BDA402FFFE5BFEFFFFFFFF00000001
+              PQ_INFO = b"QAN_XLINK"
+
+
+              def hkdf(salt, ikm, info, length, digestmod):
+                  prk = hmac.new(salt, ikm, digestmod).digest()
+                  out, block, counter = b"", b"", 1
+                  while len(out) < length:
+                      block = hmac.new(prk, block + info + bytes([counter]), digestmod).digest()
+                      out += block
+                      counter += 1
+                  return out[:length]
+
+
+              def hkdf_mod_r(ikm, key_info=b""):
+                  # EIP-2333 / draft BLS KeyGen: retry with a hashed salt until non-zero.
+                  length = 48
+                  salt = b"BLS-SIG-KEYGEN-SALT-"
+                  sk = 0
+                  while sk == 0:
+                      salt = hashlib.sha256(salt).digest()
+                      okm = hkdf(salt, ikm + b"\x00", key_info + length.to_bytes(2, "big"), length, hashlib.sha256)
+                      sk = int.from_bytes(okm, "big") % BLS_R
+                  return sk
+
+
+              def lamport_sk(ikm, salt):
+                  okm = hkdf(salt, ikm, b"", 255 * 32, hashlib.sha256)
+                  return [okm[i * 32:(i + 1) * 32] for i in range(255)]
+
+
+              def parent_sk_to_lamport_pk(parent_sk, index):
+                  salt = index.to_bytes(4, "big")
+                  ikm = parent_sk.to_bytes(32, "big")
+                  flipped = bytes(b ^ 0xFF for b in ikm)
+                  chunks = lamport_sk(ikm, salt) + lamport_sk(flipped, salt)
+                  compressed = b"".join(hashlib.sha256(c).digest() for c in chunks)
+                  return hashlib.sha256(compressed).digest()
+
+
+              def derive_child_sk(parent_sk, index):
+                  return hkdf_mod_r(parent_sk_to_lamport_pk(parent_sk, index))
+
+
+              def bip39_entropy(words, wordlist):
+                  if len(words) != 24:
+                      raise SystemExit("mnemonic must be 24 words")
+                  index = {w: i for i, w in enumerate(wordlist)}
+                  value = 0
+                  for w in words:
+                      if w not in index:
+                          raise SystemExit(f"invalid BIP-39 word: {w!r}")
+                      value = value * 2048 + index[w]
+                  checksum = value & 0xFF
+                  entropy = (value >> 8).to_bytes(32, "big")
+                  if hashlib.sha256(entropy).digest()[0] != checksum:
+                      raise SystemExit("mnemonic checksum mismatch")
+                  return entropy
+
+
+              def main():
+                  mnemonic_path, count, out_dir, wordlist_path = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
+                  with open(mnemonic_path, encoding="utf-8") as f:
+                      words = f.read().split()
+                  with open(wordlist_path, encoding="utf-8") as f:
+                      wordlist = f.read().split()
+                  if len(wordlist) != 2048:
+                      raise SystemExit("BIP-39 wordlist must have 2048 entries")
+                  if count <= 0:
+                      raise SystemExit("count must be positive")
+                  entropy = bip39_entropy(words, wordlist)
+                  mnemonic = " ".join(words)
+
+                  bip39_seed = hashlib.pbkdf2_hmac("sha512", mnemonic.encode("utf-8"), b"mnemonic", 2048, 64)
+                  master = hkdf_mod_r(bip39_seed)
+                  os.makedirs(out_dir, mode=0o700, exist_ok=True)
+
+                  def write_secret(name, data):
+                      fd = os.open(os.path.join(out_dir, name), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                      with os.fdopen(fd, "w") as f:
+                          f.write(data)
+
+                  for i in range(count):
+                      sk = master
+                      for index in (12381, 3600, i, 0, 0):
+                          sk = derive_child_sk(sk, index)
+                      pq_seed = hkdf(
+                          f"m/44'/60'/0'/0/{i}".encode(),
+                          entropy,
+                          PQ_INFO,
+                          32,
+                          hashlib.sha3_256,
+                      )
+                      write_secret(f"{i}.ec", sk.to_bytes(32, "big").hex())
+                      write_secret(f"{i}.pq", pq_seed.hex())
+
+                  print(f"xlink-bls-keys: wrote {count} validator key pairs to {out_dir}", file=sys.stderr)
+
+
+              if __name__ == "__main__":
+                  main()
+              XLINK_BLS_KEYS_PY
+              rm -f /xlink-bls/bip39_english.txt
+          envFrom:
+            - configMapRef: { name: chain-env }
+          volumeMounts:
+            - { name: xlink-bls, mountPath: /xlink-bls }
+            - { name: mnemonic, mountPath: /secret, readOnly: true }
+        # BLS Link payload per validator, built by xlink-cli-bls from those keys; key files are deleted after use.
+        - name: xlink-payloads
+          image: img.qan.dev/qvmtest/xlink:latest
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              N=$((NUM_PARTICIPANTS * VALIDATORS_PER_NODE))
+              mkdir -p /xlink-bls/payloads
+              n=0
+              while [ "$n" -lt "$N" ]; do
+                xlink-cli-bls -ec "/xlink-bls/keys/$n.ec" -pq "/xlink-bls/keys/$n.pq" \
+                  -chain-id "$CHAIN_ID" -format hex > "/xlink-bls/payloads/$n.hex"
+                test -s "/xlink-bls/payloads/$n.hex"
+                rm -f "/xlink-bls/keys/$n.ec" "/xlink-bls/keys/$n.pq"
+                n=$((n + 1))
+              done
+              echo "xlink-bls: $N BLS Link payloads written"
+          envFrom:
+            - configMapRef: { name: chain-env }
+          volumeMounts:
+            - { name: xlink-bls, mountPath: /xlink-bls }
+        - name: genesis
+          image: ethpandaops/ethereum-genesis-generator:6.2.3
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              MIN_VALIDATORS_PER_NODE=16
+              if [ -f /host/shared/READY ]; then
+                ready=$(tr -d '\r\n' < /host/shared/READY)
+                if [ "$ready" != "$GENESIS_TIMESTAMP" ]; then
+                  echo "READY $ready != GENESIS_TIMESTAMP $GENESIS_TIMESTAMP" >&2
+                  exit 1
+                fi
+                test -f /host/shared/genesis/genesis.json
+                test -f /host/shared/genesis/genesis.ssz
+                test -f /host/shared/genesis/config.yaml
+                if [ ! -f /host/shared/genesis/validators-bls-pubkeys.txt ]; then
+                  echo "genesis predates validators-bls-pubkeys.txt: wipe host data and re-seed" >&2
+                  exit 1
+                fi
+                mkdir -p /work/genesis
+                cp -a /host/shared/genesis/. /work/genesis/
+                exit 0
+              fi
+              if [ -d /host/shared/genesis ] && [ -n "$(ls -A /host/shared/genesis 2>/dev/null)" ]; then
+                echo "genesis exists without READY" >&2
+                exit 1
+              fi
+              MNEMONIC=$(tr -d '\r\n' < /secret/mnemonic)
+              case "${VALIDATORS_PER_NODE:-}" in
+                ''|*[!0-9]*)
+                  echo "VALIDATORS_PER_NODE must be a positive integer (minimum $MIN_VALIDATORS_PER_NODE)" >&2
+                  exit 1
+                  ;;
+              esac
+              if [ "$VALIDATORS_PER_NODE" -lt "$MIN_VALIDATORS_PER_NODE" ]; then
+                echo "VALIDATORS_PER_NODE must be at least $MIN_VALIDATORS_PER_NODE" >&2
+                exit 1
+              fi
+              umask 077
+              mkdir -p /work/genesis /config
+              cat > /config/values.env <<EOF
+              export PRESET_BASE="mainnet"
+              export CHAIN_ID="${CHAIN_ID}"
+              export DEPOSIT_CONTRACT_ADDRESS="0x00000000219ab540356cBB839Cbe05303d7705Fa"
+              export EL_AND_CL_MNEMONIC="${MNEMONIC}"
+              export CL_EXEC_BLOCK="0"
+              export SLOT_DURATION_IN_SECONDS=${SLOT_DURATION_SECONDS}
+              export SLOT_DURATION_MS=${SLOT_DURATION_SECONDS}000
+              export DEPOSIT_CONTRACT_BLOCK="0x0000000000000000000000000000000000000000000000000000000000000000"
+              export NUMBER_OF_VALIDATORS=$((NUM_PARTICIPANTS * VALIDATORS_PER_NODE))
+              export GENESIS_FORK_VERSION="0x10000038"
+              export ALTAIR_FORK_VERSION="0x20000038"
+              export ALTAIR_FORK_EPOCH="0"
+              export BELLATRIX_FORK_VERSION="0x30000038"
+              export BELLATRIX_FORK_EPOCH="0"
+              export CAPELLA_FORK_VERSION="0x40000038"
+              export CAPELLA_FORK_EPOCH="0"
+              export DENEB_FORK_VERSION="0x50000038"
+              export DENEB_FORK_EPOCH="0"
+              export ELECTRA_FORK_VERSION="0x60000038"
+              export ELECTRA_FORK_EPOCH="0"
+              export FULU_FORK_VERSION="0x70000038"
+              export FULU_FORK_EPOCH="18446744073709551615"
+              export GLOAS_FORK_VERSION="0x80000038"
+              export GLOAS_FORK_EPOCH="18446744073709551615"
+              export EIP7805_FORK_VERSION="0x90000038"
+              export EIP7805_FORK_EPOCH="18446744073709551615"
+              export EIP7441_FORK_VERSION="0xa0000038"
+              export EIP7441_FORK_EPOCH="18446744073709551615"
+              export WITHDRAWAL_TYPE="0x02"
+              export WITHDRAWAL_ADDRESS="${SUGGESTED_FEE_RECIPIENT}"
+              export VALIDATOR_BALANCE="32000000000"
+              export GENESIS_TIMESTAMP=${GENESIS_TIMESTAMP}
+              export GENESIS_DELAY=${GENESIS_DELAY}
+              export GENESIS_GASLIMIT=${GAS_LIMIT}
+              export MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT=8
+              export CHURN_LIMIT_QUOTIENT=65536
+              export EJECTION_BALANCE=16000000000
+              export ETH1_FOLLOW_DISTANCE=2048
+              export SHADOW_FORK_FILE=
+              export MIN_VALIDATOR_WITHDRAWABILITY_DELAY=256
+              export SHARD_COMMITTEE_PERIOD=256
+              export ATTESTATION_DUE_BPS_GLOAS=2500
+              export AGGREGATE_DUE_BPS_GLOAS=5000
+              export SYNC_MESSAGE_DUE_BPS_GLOAS=2500
+              export CONTRIBUTION_DUE_BPS_GLOAS=5000
+              export PAYLOAD_ATTESTATION_DUE_BPS=7500
+              export VIEW_FREEZE_CUTOFF_BPS=7500
+              export INCLUSION_LIST_SUBMISSION_DUE_BPS=6667
+              export PROPOSER_INCLUSION_LIST_CUTOFF_BPS=9167
+              export DATA_COLUMN_SIDECAR_SUBNET_COUNT=128
+              export SAMPLES_PER_SLOT=8
+              export CUSTODY_REQUIREMENT=4
+              export MAX_BLOBS_PER_BLOCK_ELECTRA=9
+              export TARGET_BLOBS_PER_BLOCK_ELECTRA=6
+              export MAX_REQUEST_BLOCKS_DENEB=128
+              export MAX_REQUEST_BLOB_SIDECARS_ELECTRA=1152
+              export BASEFEE_UPDATE_FRACTION_ELECTRA=5007716
+              export ADDITIONAL_PRELOADED_CONTRACTS=/config/additional-contracts.json
+              export MAX_PAYLOAD_SIZE=10485760
+              export BPO_1_EPOCH="18446744073709551615"
+              export BPO_1_MAX_BLOBS=15
+              export BPO_1_TARGET_BLOBS=10
+              export BPO_1_BASE_FEE_UPDATE_FRACTION=8346193
+              export BPO_2_EPOCH="18446744073709551615"
+              export BPO_2_MAX_BLOBS=21
+              export BPO_2_TARGET_BLOBS=14
+              export BPO_2_BASE_FEE_UPDATE_FRACTION=11684671
+              export BPO_3_EPOCH="18446744073709551615"
+              export BPO_3_MAX_BLOBS=0
+              export BPO_3_TARGET_BLOBS=0
+              export BPO_3_BASE_FEE_UPDATE_FRACTION=0
+              export BPO_4_EPOCH="18446744073709551615"
+              export BPO_4_MAX_BLOBS=0
+              export BPO_4_TARGET_BLOBS=0
+              export BPO_4_BASE_FEE_UPDATE_FRACTION=0
+              export BPO_5_EPOCH="18446744073709551615"
+              export BPO_5_MAX_BLOBS=0
+              export BPO_5_TARGET_BLOBS=0
+              export BPO_5_BASE_FEE_UPDATE_FRACTION=0
+              export MIN_EPOCHS_FOR_DATA_COLUMN_SIDECARS_REQUESTS=4096
+              export MIN_EPOCHS_FOR_BLOCK_REQUESTS=33024
+              EOF
+              cat > /work/deposit-alloc.json <<'DEPOSIT_EOF'
+              {"0x00000000219ab540356cBB839Cbe05303d7705Fa":{"balance":"0","code":"0x60806040526004361061003f5760003560e01c806301ffc9a71461004457806322895118146100a4578063621fd130146101ba578063c5f2892f14610244575b600080fd5b34801561005057600080fd5b506100906004803603602081101561006757600080fd5b50357fffffffff000000000000000000000000000000000000000000000000000000001661026b565b604080519115158252519081900360200190f35b6101b8600480360360808110156100ba57600080fd5b8101906020810181356401000000008111156100d557600080fd5b8201836020820111156100e757600080fd5b8035906020019184600183028401116401000000008311171561010957600080fd5b91939092909160208101903564010000000081111561012757600080fd5b82018360208201111561013957600080fd5b8035906020019184600183028401116401000000008311171561015b57600080fd5b91939092909160208101903564010000000081111561017957600080fd5b82018360208201111561018b57600080fd5b803590602001918460018302840111640100000000831117156101ad57600080fd5b919350915035610304565b005b3480156101c657600080fd5b506101cf611149565b6040805160208082528351818301528351919283929083019185019080838360005b838110156102095781810151838201526020016101f1565b50505050905090810190601f1680156102365780820380516001836020036101000a031916815260200191505b509250505060405180910390f35b34801561025057600080fd5b5061025961115b565b60408051918252519081900360200190f35b60007fffffffff0000000000000000000000000000000000000000000000000000000082167f01ffc9a70000000000000000000000000000000000000000000000000000000014806102fe57507fffffffff0000000000000000000000000000000000000000000000000000000082167f8564090700000000000000000000000000000000000000000000000000000000145b92915050565b6030861461035d576040517f08c379a0000000000000000000000000000000000000000000000000000000008152600401808060200182810382526026815260200180611ac56026913960400191505060405180910390fd5b61039c87878080601f01602080910402602001604051908101604052809392919081815260200183838082843760009201919091525061154e92505050565b6103f1576040517f08c379a000000000000000000000000000000000000000000000000000000000815260040180806020018281038252602a815260200180611a32602a913960400191505060405180910390fd5b6020841461044a576040517f08c379a0000000000000000000000000000000000000000000000000000000008152600401808060200182810382526036815260200180611a5c6036913960400191505060405180910390fd5b606082146104a3576040517f08c379a0000000000000000000000000000000000000000000000000000000008152600401808060200182810382526029815260200180611b386029913960400191505060405180910390fd5b670de0b6b3a7640000341015610504576040517f08c379a0000000000000000000000000000000000000000000000000000000008152600401808060200182810382526026815260200180611b126026913960400191505060405180910390fd5b633b9aca00340615610561576040517f08c379a0000000000000000000000000000000000000000000000000000000008152600401808060200182810382526033815260200180611a926033913960400191505060405180910390fd5b633b9aca00340467ffffffffffffffff8111156105c9576040517f08c379a0000000000000000000000000000000000000000000000000000000008152600401808060200182810382526027815260200180611aeb6027913960400191505060405180910390fd5b60606105d482611750565b90507f649bbc62d0e31342afea4e5cd82d4049e7e1ee912fc0889aa790803be39038c589898989858a8a610609602054611750565b6040805160a0808252810189905290819060208201908201606083016080840160c085018e8e80828437600083820152601f017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe01690910187810386528c815260200190508c8c808284376000838201819052601f9091017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe01690920188810386528c5181528c51602091820193918e019250908190849084905b838110156106dc5781810151838201526020016106c4565b50505050905090810190601f1680156107095780820380516001836020036101000a031916815260200191505b5086810383528881526020018989808284376000838201819052601f9091017fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0169092018881038452895181528951602091820193918b019250908190849084905b8381101561078357818101518382015260200161076b565b50505050905090810190601f1680156107b05780820380516001836020036101000a031916815260200191505b509d505050505050505050505050505060405180910390a1600060028a8a600060801b604051602001808484808284377fffffffffffffffffffffffffffffffff0000000000000000000000000000000090941691909301908152604080517ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0818403018152601090920190819052815191955093508392506020850191508083835b6020831061089057805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe09092019160209182019101610853565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa1580156108ed573d6000803e3d6000fd5b5050506040513d602081101561090257600080fd5b5051905060006002806109186040848a8c611994565b6040516020018083838082843780830192505050925050506040516020818303038152906040526040518082805190602001908083835b6020831061098c57805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0909201916020918201910161094f565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa1580156109e9573d6000803e3d6000fd5b5050506040513d60208110156109fe57600080fd5b50516002610a0f896040818d611994565b60405160009060200180848480828437919091019283525050604080518083038152602092830191829052805190945090925082918401908083835b60208310610a8857805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe09092019160209182019101610a4b565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa158015610ae5573d6000803e3d6000fd5b5050506040513d6020811015610afa57600080fd5b5051604080516020818101949094528082019290925280518083038201815260609092019081905281519192909182918401908083835b60208310610b6e57805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe09092019160209182019101610b31565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa158015610bcb573d6000803e3d6000fd5b5050506040513d6020811015610be057600080fd5b50516040805160208101858152929350600092600292839287928f928f92018383808284378083019250505093505050506040516020818303038152906040526040518082805190602001908083835b60208310610c6d57805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe09092019160209182019101610c30565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa158015610cca573d6000803e3d6000fd5b5050506040513d6020811015610cdf57600080fd5b50516040518651600291889160009188916020918201918291908601908083835b60208310610d3d57805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe09092019160209182019101610d00565b6001836020036101000a0380198251168184511680821785525050505050509050018367ffffffffffffffff191667ffffffffffffffff1916815260180182815260200193505050506040516020818303038152906040526040518082805190602001908083835b60208310610de257805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe09092019160209182019101610da5565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa158015610e3f573d6000803e3d6000fd5b5050506040513d6020811015610e5457600080fd5b5051604080516020818101949094528082019290925280518083038201815260609092019081905281519192909182918401908083835b60208310610ec857805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe09092019160209182019101610e8b565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa158015610f25573d6000803e3d6000fd5b5050506040513d6020811015610f3a57600080fd5b50519050858114610f96576040517f08c379a00000000000000000000000000000000000000000000000000000000081526004018080602001828103825260548152602001806119de6054913960600191505060405180910390fd5b60205463ffffffff11610ff4576040517f08c379a00000000000000000000000000000000000000000000000000000000081526004018080602001828103825260218152602001806119bd6021913960400191505060405180910390fd5b602080546001019081905560005b602081101561113d57816001166001141561103457826000826020811061102557fe5b01555061114095505050505050565b60026000826020811061104357fe5b01548460405160200180838152602001828152602001925050506040516020818303038152906040526040518082805190602001908083835b602083106110b957805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe0909201916020918201910161107c565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa158015611116573d6000803e3d6000fd5b5050506040513d602081101561112b57600080fd5b50519250600282049150600101611002565b50fe5b50505050505050565b6060611156602054611750565b905090565b6020546000908190815b602081101561138457816001166001141561127a5760026000826020811061118957fe5b01548460405160200180838152602001828152602001925050506040516020818303038152906040526040518082805190602001908083835b602083106111ff57805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe090920191602091820191016111c2565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa15801561125c573d6000803e3d6000fd5b5050506040513d602081101561127157600080fd5b50519250611376565b6002836021836020811061128a57fe5b015460405160200180838152602001828152602001925050506040516020818303038152906040526040518082805190602001908083835b602083106112ff57805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe090920191602091820191016112c2565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa15801561135c573d6000803e3d6000fd5b5050506040513d602081101561137157600080fd5b505192505b600282049150600101611165565b50600282611393602054611750565b600060401b6040516020018084815260200183805190602001908083835b602083106113ee57805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe090920191602091820191016113b1565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790527fffffffffffffffffffffffffffffffffffffffffffffffff000000000000000095909516920191825250604080518083037ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff8018152601890920190819052815191955093508392850191508083835b602083106114d357805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe09092019160209182019101611496565b51815160209384036101000a7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff01801990921691161790526040519190930194509192505080830381855afa158015611530573d6000803e3d6000fd5b5050506040513d602081101561154557600080fd5b50519250505090565b6000806060731df4c5f54b2ca7d63a7baf051aae24a4460cd74f73ffffffffffffffffffffffffffffffffffffffff16846040516024018080602001828103825283818151815260200191508051906020019080838360005b838110156115bf5781810151838201526020016115a7565b50505050905090810190601f1680156115ec5780820380516001836020036101000a031916815260200191505b50604080517fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe08184030181529181526020820180517bffffffffffffffffffffffffffffffffffffffffffffffffffffffff167f4a82848800000000000000000000000000000000000000000000000000000000178152905182519295509350839250908083835b602083106116b157805182527fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffe09092019160209182019101611674565b6001836020036101000a038019825116818451168082178552505050505050905001915050600060405180830381855afa9150503d8060008114611711576040519150601f19603f3d011682016040523d82523d6000602084013e611716565b606091505b5091509150818015611729575080516020145b8015611748575080806020019051602081101561174557600080fd5b50515b949350505050565b60408051600880825281830190925260609160208201818036833701905050905060c082901b8060071a60f81b8260008151811061178a57fe5b60200101907effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1916908160001a9053508060061a60f81b826001815181106117cd57fe5b60200101907effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1916908160001a9053508060051a60f81b8260028151811061181057fe5b60200101907effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1916908160001a9053508060041a60f81b8260038151811061185357fe5b60200101907effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1916908160001a9053508060031a60f81b8260048151811061189657fe5b60200101907effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1916908160001a9053508060021a60f81b826005815181106118d957fe5b60200101907effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1916908160001a9053508060011a60f81b8260068151811061191c57fe5b60200101907effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1916908160001a9053508060001a60f81b8260078151811061195f57fe5b60200101907effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff1916908160001a90535050919050565b600080858511156119a3578182fd5b838611156119af578182fd5b505082019391909203915056fe4465706f736974436f6e74726163743a206d65726b6c6520747265652066756c6c4465706f736974436f6e74726163743a207265636f6e7374727563746564204465706f7369744461746120646f6573206e6f74206d6174636820737570706c696564206465706f7369745f646174615f726f6f744465706f736974436f6e74726163743a207075626b6579206e6f7420584c494e4b20656e726f6c6c65644465706f736974436f6e74726163743a20696e76616c6964207769746864726177616c5f63726564656e7469616c73206c656e6774684465706f736974436f6e74726163743a206465706f7369742076616c7565206e6f74206d756c7469706c65206f6620677765694465706f736974436f6e74726163743a20696e76616c6964207075626b6579206c656e6774684465706f736974436f6e74726163743a206465706f7369742076616c756520746f6f20686967684465706f736974436f6e74726163743a206465706f7369742076616c756520746f6f206c6f774465706f736974436f6e74726163743a20696e76616c6964207369676e6174757265206c656e677468a2646970667358221220878aa709ee84b50ab2a752452bf50c7f206d633a483920cccc1baedcbade882a64736f6c634300060b0033","storage":{"0x0000000000000000000000000000000000000000000000000000000000000022":"0xf5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b","0x0000000000000000000000000000000000000000000000000000000000000023":"0xdb56114e00fdd4c1f85c892bf35ac9a89289aaecb1ebd0a96cde606a748b5d71","0x0000000000000000000000000000000000000000000000000000000000000024":"0xc78009fdf07fc56a11f122370658a353aaa542ed63e44c4bc15ff4cd105ab33c","0x0000000000000000000000000000000000000000000000000000000000000025":"0x536d98837f2dd165a55d5eeae91485954472d56f246df256bf3cae19352a123c","0x0000000000000000000000000000000000000000000000000000000000000026":"0x9efde052aa15429fae05bad4d0b1d7c64da64d03d7a1854a588c2cb8430c0d30","0x0000000000000000000000000000000000000000000000000000000000000027":"0xd88ddfeed400a8755596b21942c1497e114c302e6118290f91e6772976041fa1","0x0000000000000000000000000000000000000000000000000000000000000028":"0x87eb0ddba57e35f6d286673802a4af5975e22506c7cf4c64bb6be5ee11527f2c","0x0000000000000000000000000000000000000000000000000000000000000029":"0x26846476fd5fc54a5d43385167c95144f2643f533cc85bb9d16b782f8d7db193","0x000000000000000000000000000000000000000000000000000000000000002a":"0x506d86582d252405b840018792cad2bf1259f1ef5aa5f887e13cb2f0094f51e1","0x000000000000000000000000000000000000000000000000000000000000002b":"0xffff0ad7e659772f9534c195c815efc4014ef1e1daed4404c06385d11192e92b","0x000000000000000000000000000000000000000000000000000000000000002c":"0x6cf04127db05441cd833107a52be852868890e4317e6a02ab47683aa75964220","0x000000000000000000000000000000000000000000000000000000000000002d":"0xb7d05f875f140027ef5118a2247bbb84ce8f2f0f1123623085daf7960c329f5f","0x000000000000000000000000000000000000000000000000000000000000002e":"0xdf6af5f5bbdb6be9ef8aa618e4bf8073960867171e29676f8b284dea6a08a85e","0x000000000000000000000000000000000000000000000000000000000000002f":"0xb58d900f5e182e3c50ef74969ea16c7726c549757cc23523c369587da7293784","0x0000000000000000000000000000000000000000000000000000000000000030":"0xd49a7502ffcfb0340b1d7885688500ca308161a7f96b62df9d083b71fcc8f2bb","0x0000000000000000000000000000000000000000000000000000000000000031":"0x8fe6b1689256c0d385f42f5bbe2027a22c1996e110ba97c171d3e5948de92beb","0x0000000000000000000000000000000000000000000000000000000000000032":"0x8d0d63c39ebade8509e0ae3c9c3876fb5fa112be18f905ecacfecb92057603ab","0x0000000000000000000000000000000000000000000000000000000000000033":"0x95eec8b2e541cad4e91de38385f2e046619f54496c2382cb6cacd5b98c26f5a4","0x0000000000000000000000000000000000000000000000000000000000000034":"0xf893e908917775b62bff23294dbbe3a1cd8e6cc1c35b4801887b646a6f81f17f","0x0000000000000000000000000000000000000000000000000000000000000035":"0xcddba7b592e3133393c16194fac7431abf2f5485ed711db282183c819e08ebaa","0x0000000000000000000000000000000000000000000000000000000000000036":"0x8a8d7fe3af8caa085a7639a832001457dfb9128a8061142ad0335629ff23ff9c","0x0000000000000000000000000000000000000000000000000000000000000037":"0xfeb3c337d7a51a6fbf00b9e34c52e1c9195c969bd4e7a0bfd51d5c5bed9c1167","0x0000000000000000000000000000000000000000000000000000000000000038":"0xe71f0aa83cc32edfbefa9f4d3e0174ca85182eec9f3a09f6a6c0df6377a510d7","0x0000000000000000000000000000000000000000000000000000000000000039":"0x31206fa80a50bb6abe29085058f16212212a60eec8f049fecb92d8c8e0a84bc0","0x000000000000000000000000000000000000000000000000000000000000003a":"0x21352bfecbeddde993839f614c3dac0a3ee37543f9b412b16199dc158e23b544","0x000000000000000000000000000000000000000000000000000000000000003b":"0x619e312724bb6d7c3153ed9de791d764a366b389af13c58bf8a8d90481a46765","0x000000000000000000000000000000000000000000000000000000000000003c":"0x7cdd2986268250628d0c10e385c58c6191e6fbe05191bcc04f133f2cea72c1c4","0x000000000000000000000000000000000000000000000000000000000000003d":"0x848930bd7ba8cac54661072113fb278869e07bb8587f91392933374d017bcbe1","0x000000000000000000000000000000000000000000000000000000000000003e":"0x8869ff2c22b28cc10510d9853292803328be4fb0e80495e8bb8d271f5b889636","0x000000000000000000000000000000000000000000000000000000000000003f":"0xb5fe28e79f1b850f8658246ce9b6a1e7b49fc06db7143e8fe0b4f2b0c5523a5c","0x0000000000000000000000000000000000000000000000000000000000000040":"0x985e929f70af28d0bdd1a90a808f977f597c7c778c489e98d3bd8910d31ac0f7"}}}
+              DEPOSIT_EOF
+              cat > /work/xlink-bls-alloc.py <<'XLINK_BLS_ALLOC_PY'
+              #!/usr/bin/env python3
+              """Build the XLINK genesis alloc with every genesis validator's BLS Link enrolled.
+
+              Usage: xlink-bls-alloc.py <payload-dir> <count> <deposit-alloc.json>
+              Prints the merged alloc (deposit contract + XLINK contract) as JSON on stdout.
+
+              <payload-dir>/<i>.hex is the raw BLS Link payload for validator i, as emitted by
+              xlink-cli-bls -format hex. The storage layout mirrors go-ethereum
+              core/vm/xlink_contract.go:
+                xlinkBlsKey(h)   = keccak256("qan.xlink.bls" || sha3_256(blsPub))   [blsPub = payload[133:181]]
+                storeContractBlob:
+                  slot(base + 0)      = payload length (uint64, low 8 bytes of the word)
+                  slot(base + 1 + k)  = payload bytes [32k, 32k+32), right-padded with zeros
+                xlinkSlot(base, n) = base + n (uint256 add)
+                xlinkStubCode is installed when the account has no code: 0x60006000fd (REVERT).
+              The XLINK address is the last 20 bytes of keccak256("QAN_BUILTIN" || "XLINK").
+
+              Stdlib only (pure-python keccak256), so it runs in the genesis generator image.
+              """
+
+              import hashlib
+              import json
+              import os
+              import sys
+
+              LINK_PAYLOAD_SIZE = 1 + 32 + 4 + 96 + 48 + 3309 + 1952  # ML-DSA-65 sig + pub
+              EC_PUB_OFFSET = 1 + 32 + 4 + 96
+              EC_PUB_SIZE = 48
+              STUB_CODE = "0x60006000fd"
+              MASK64 = (1 << 64) - 1
+              MOD256 = 1 << 256
+
+              KECCAK_RC = [
+                  0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
+                  0x000000000000808B, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+                  0x000000000000008A, 0x0000000000000088, 0x0000000080008009, 0x000000008000000A,
+                  0x000000008000808B, 0x800000000000008B, 0x8000000000008089, 0x8000000000008003,
+                  0x8000000000008002, 0x8000000000000080, 0x000000000000800A, 0x800000008000000A,
+                  0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+              ]
+              KECCAK_ROTC = [1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 2, 14, 27, 41, 56, 8, 25, 43, 62, 18, 39, 61, 20, 44]
+              KECCAK_PILN = [10, 7, 11, 17, 18, 3, 5, 16, 8, 21, 24, 4, 15, 23, 19, 13, 12, 2, 20, 14, 22, 9, 6, 1]
+
+
+              def _rotl(v, n):
+                  return ((v << n) | (v >> (64 - n))) & MASK64
+
+
+              def _keccak_f(st):
+                  for rnd in range(24):
+                      bc = [st[x] ^ st[x + 5] ^ st[x + 10] ^ st[x + 15] ^ st[x + 20] for x in range(5)]
+                      for x in range(5):
+                          t = bc[(x + 4) % 5] ^ _rotl(bc[(x + 1) % 5], 1)
+                          for y in range(0, 25, 5):
+                              st[y + x] ^= t
+                      t = st[1]
+                      for i in range(24):
+                          j = KECCAK_PILN[i]
+                          bc0 = st[j]
+                          st[j] = _rotl(t, KECCAK_ROTC[i])
+                          t = bc0
+                      for y in range(0, 25, 5):
+                          row = st[y:y + 5]
+                          for x in range(5):
+                              st[y + x] = row[x] ^ ((~row[(x + 1) % 5]) & row[(x + 2) % 5] & MASK64)
+                      st[0] ^= KECCAK_RC[rnd]
+
+
+              def keccak256(data):
+                  """Ethereum Keccak-256 (original padding 0x01, not FIPS SHA3)."""
+                  rate = 136
+                  msg = bytearray(data)
+                  msg.append(0x01)
+                  while len(msg) % rate:
+                      msg.append(0x00)
+                  msg[-1] |= 0x80
+                  st = [0] * 25
+                  for off in range(0, len(msg), rate):
+                      for i in range(rate // 8):
+                          st[i] ^= int.from_bytes(msg[off + 8 * i:off + 8 * i + 8], "little")
+                      _keccak_f(st)
+                  return b"".join(st[i].to_bytes(8, "little") for i in range(4))
+
+
+              def xlink_address():
+                  return "0x" + keccak256(b"QAN_BUILTIN" + b"XLINK")[12:].hex()
+
+
+              def bls_record_base(bls_pub):
+                  return int.from_bytes(keccak256(b"qan.xlink.bls" + hashlib.sha3_256(bls_pub).digest()), "big")
+
+
+              def load_payloads(payload_dir, count):
+                  payloads = []
+                  for i in range(count):
+                      with open(os.path.join(payload_dir, f"{i}.hex"), encoding="utf-8") as f:
+                          text = f.read().strip()
+                      if not text.startswith("0x"):
+                          raise SystemExit(f"payload {i}: missing 0x prefix")
+                      raw = bytes.fromhex(text[2:])
+                      if len(raw) != LINK_PAYLOAD_SIZE:
+                          raise SystemExit(f"payload {i}: size {len(raw)}, want {LINK_PAYLOAD_SIZE}")
+                      payloads.append(raw)
+                  return payloads
+
+
+              def xlink_storage(payloads):
+                  storage = {}
+                  seen = set()
+                  for i, payload in enumerate(payloads):
+                      bls_pub = payload[EC_PUB_OFFSET:EC_PUB_OFFSET + EC_PUB_SIZE]
+                      if bls_pub in seen:
+                          raise SystemExit(f"payload {i}: duplicate BLS pubkey")
+                      seen.add(bls_pub)
+                      base = bls_record_base(bls_pub)
+                      storage[base % MOD256] = len(payload).to_bytes(32, "big")
+                      for k in range(0, len(payload), 32):
+                          word = payload[k:k + 32].ljust(32, b"\x00")
+                          storage[(base + 1 + k // 32) % MOD256] = word
+                  return {"0x%064x" % slot: "0x" + value.hex() for slot, value in sorted(storage.items())}
+
+
+              def main():
+                  payload_dir, count, deposit_path = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+                  with open(deposit_path, encoding="utf-8") as f:
+                      alloc = json.load(f)
+                  payloads = load_payloads(payload_dir, count)
+                  address = xlink_address()
+                  if address in alloc:
+                      raise SystemExit(f"{address} already present in deposit alloc")
+                  # balance is required: the generator's additional-contracts step runs gsub() on every entry's balance.
+                  alloc[address] = {"balance": "0", "code": STUB_CODE, "storage": xlink_storage(payloads)}
+                  print(json.dumps(alloc, sort_keys=True, separators=(",", ":")))
+                  print(f"xlink-bls-alloc: {count} BLS links, {len(alloc[address]['storage'])} storage slots", file=sys.stderr)
+
+
+              if __name__ == "__main__":
+                  main()
+              XLINK_BLS_ALLOC_PY
+              # Deposit contract + XLINK contract with every genesis validator's BLS Link enrolled.
+              # Payloads come from the xlink-bls-payloads init container (/xlink-bls/payloads).
+              python3 -I /work/xlink-bls-alloc.py /xlink-bls/payloads "$((NUM_PARTICIPANTS * VALIDATORS_PER_NODE))" /work/deposit-alloc.json > /config/additional-contracts.json
+              cat > /work/xlink-bls-pubkeys.py <<'XLINK_BLS_PUBKEYS_PY'
+              #!/usr/bin/env python3
+              """Write the genesis validator BLS public key list for geth --genesis-validators-pubkey.
+
+              Usage: xlink-bls-pubkeys.py <payload-dir> <count> <out-file>
+
+              <payload-dir>/<i>.hex is the raw BLS Link payload for validator i (see xlink-bls-alloc.py).
+              The BLS public key is the 48-byte EC pubkey field at payload[133:181] (same offset the
+              XLINK alloc uses). The output has one 0x-prefixed hex key per line, in validator index
+              order. Geth refuses to start unless every key listed here is enrolled in the XLINK
+              contract state at the chain head, so this file must come from the same payloads that
+              build the XLINK alloc.
+
+              Stdlib only, so it runs in the genesis generator image.
+              """
+
+              import os
+              import sys
+
+              EC_PUB_OFFSET = 1 + 32 + 4 + 96
+              EC_PUB_SIZE = 48
+
+
+              def main():
+                  payload_dir, count, out_path = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+                  if count <= 0:
+                      raise SystemExit("count must be positive")
+
+                  keys = []
+                  for i in range(count):
+                      with open(os.path.join(payload_dir, f"{i}.hex"), encoding="utf-8") as f:
+                          text = f.read().strip()
+                      if not text.startswith("0x"):
+                          raise SystemExit(f"payload {i}: missing 0x prefix")
+                      raw = bytes.fromhex(text[2:])
+                      if len(raw) < EC_PUB_OFFSET + EC_PUB_SIZE:
+                          raise SystemExit(f"payload {i}: too short to hold a BLS pubkey")
+                      keys.append("0x" + raw[EC_PUB_OFFSET:EC_PUB_OFFSET + EC_PUB_SIZE].hex())
+
+                  if len(set(keys)) != len(keys):
+                      raise SystemExit("duplicate BLS pubkey among genesis validators")
+
+                  tmp = out_path + ".tmp"
+                  with open(tmp, "w", encoding="utf-8") as f:
+                      f.write("\n".join(keys) + "\n")
+                  os.replace(tmp, out_path)
+                  print(f"xlink-bls-pubkeys: wrote {len(keys)} genesis validator pubkeys to {out_path}", file=sys.stderr)
+
+
+              if __name__ == "__main__":
+                  main()
+              XLINK_BLS_PUBKEYS_PY
+              cd /work
+              ./entrypoint.sh all
+              mkdir -p /work/genesis
+              cp -a /data/metadata/. /work/genesis/
+              if [ -d /data/parsed ]; then
+                cp -a /data/parsed /work/genesis/parsed
+              fi
+              # Genesis validator BLS pubkeys for geth --genesis-validators-pubkey (EL startup check).
+              python3 -I /work/xlink-bls-pubkeys.py /xlink-bls/payloads "$((NUM_PARTICIPANTS * VALIDATORS_PER_NODE))" /work/genesis/validators-bls-pubkeys.txt
+              test -f /work/genesis/genesis.json
+              test -f /work/genesis/genesis.ssz
+              test -f /work/genesis/config.yaml
+          envFrom:
+            - configMapRef: { name: chain-env }
+          volumeMounts:
+            - { name: work, mountPath: /work/genesis }
+            - { name: mnemonic, mountPath: /secret, readOnly: true }
+            - { name: output, mountPath: /host, readOnly: true }
+            - { name: xlink-bls, mountPath: /xlink-bls, readOnly: true }
+        - name: install
+          image: alpine:3.21
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              complete=0
+              if [ -f /host/shared/READY ]; then
+                ready=$(tr -d '\r\n' < /host/shared/READY)
+                if [ "$ready" != "$GENESIS_TIMESTAMP" ]; then
+                  echo "READY $ready != GENESIS_TIMESTAMP $GENESIS_TIMESTAMP" >&2
+                  exit 1
+                fi
+                test -f /host/shared/genesis/genesis.json
+                test -f /host/shared/genesis/genesis.ssz
+                test -f /host/shared/genesis/config.yaml
+                complete=1
+              fi
+              if [ "$complete" -eq 0 ]; then
+                if [ -d /host/shared/genesis ] && [ -n "$(ls -A /host/shared/genesis 2>/dev/null)" ]; then
+                  echo "genesis exists without READY" >&2
+                  exit 1
+                fi
+                for i in 1 2 3 4 5 6 7; do
+                  for dir in "/host/el/$i" "/host/cl/$i" "/host/vc/$i"; do
+                    if [ -d "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
+                      echo "$dir has chain data but READY is missing" >&2
+                      exit 1
+                    fi
+                  done
+                done
+                mkdir -p /host/shared/genesis /host/el /host/cl /host/vc
+                cp -a /work/genesis/. /host/shared/genesis/
+                printf '%s\n' "$GENESIS_TIMESTAMP" > /host/shared/READY
+                chown -R 1000:1000 /host/shared/genesis /host/shared/READY
+                chmod 0750 /host/shared /host/shared/genesis /host/el /host/cl /host/vc
+              fi
+              for i in 1 2 3 4 5 6 7; do
+                mkdir -p "/host/el/$i" "/host/cl/$i" "/host/vc/$i"
+                if [ "$complete" -eq 0 ]; then
+                  chown -R 1000:1000 "/host/el/$i" "/host/cl/$i" "/host/vc/$i"
+                  chmod 0750 "/host/el/$i" "/host/cl/$i" "/host/vc/$i"
+                fi
+              done
+          envFrom:
+            - configMapRef: { name: chain-env }
+          volumeMounts:
+            - { name: work, mountPath: /work/genesis }
+            - { name: output, mountPath: /host }
+      containers:
+        - name: done
+          image: alpine:3.21
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          args: ["echo GENESIS_OK"]
+      volumes:
+        - name: work
+          emptyDir: {}
+        - name: xlink-bls
+          emptyDir:
+            medium: Memory
+        - name: mnemonic
+          secret:
+            secretName: mnemonic
+            defaultMode: 0400
+        - name: output
+          hostPath:
+            path: /home/dongnguyen/data/pos
+            type: DirectoryOrCreate

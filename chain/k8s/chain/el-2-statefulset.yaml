@@ -1,0 +1,157 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: el-2
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: el
+    app.kubernetes.io/instance: el-2
+    app.kubernetes.io/part-of: private-pos
+spec:
+  serviceName: el-2
+  replicas: 1
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: el-2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: el
+        app.kubernetes.io/instance: el-2
+        app.kubernetes.io/part-of: private-pos
+    spec:
+      nodeName: ryzen5
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: regcred
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: el
+          image: img.qan.dev/research/geth-integration:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { containerPort: 8545, protocol: TCP }
+            - { containerPort: 8551, protocol: TCP }
+            - { containerPort: 8546, protocol: TCP }
+            - { containerPort: 8549, protocol: TCP }
+            - { containerPort: 30303, protocol: TCP }
+            - { containerPort: 30303, protocol: UDP }
+            - { containerPort: 30304, protocol: TCP }
+            - { containerPort: 30304, protocol: UDP }
+            - { containerPort: 42069, protocol: TCP }
+            - { containerPort: 42069, protocol: UDP }
+            - { containerPort: 8080, protocol: TCP }
+            - { containerPort: 9090, protocol: TCP }
+            - { containerPort: 6060, protocol: TCP }
+            - { containerPort: 4222, protocol: TCP }
+            - { containerPort: 6222, protocol: TCP }
+            - { containerPort: 40001, protocol: TCP }
+          env:
+            - name: QAN_STATIC_PEER_NODE_1
+              valueFrom:
+                configMapKeyRef:
+                  name: el-peers
+                  key: ENODE_1
+            - name: QAN_STATIC_PEER_NODE_2
+              valueFrom:
+                configMapKeyRef:
+                  name: el-peers
+                  key: ENODE_2
+            - name: QAN_STATIC_PEER_NODE_3
+              valueFrom:
+                configMapKeyRef:
+                  name: el-peers
+                  key: ENODE_3
+            - name: QAN_STATIC_PEER_NODE_4
+              valueFrom:
+                configMapKeyRef:
+                  name: el-peers
+                  key: ENODE_4
+            - name: QAN_STATIC_PEER_NODE_5
+              valueFrom:
+                configMapKeyRef:
+                  name: el-peers
+                  key: ENODE_5
+            - name: QAN_STATIC_PEER_NODE_6
+              valueFrom:
+                configMapKeyRef:
+                  name: el-peers
+                  key: ENODE_6
+            - name: QAN_STATIC_PEER_NODE_7
+              valueFrom:
+                configMapKeyRef:
+                  name: el-peers
+                  key: ENODE_7
+            - name: GETH_BOOTNODES
+              valueFrom: { configMapKeyRef: { name: chain-env, key: GETH_BOOTNODES } }
+            - name: GETH_SYNCMODE
+              valueFrom: { configMapKeyRef: { name: chain-env, key: GETH_SYNCMODE } }
+            - name: GETH_GCMODE
+              valueFrom: { configMapKeyRef: { name: chain-env, key: GETH_GCMODE } }
+            - name: GETH_HTTP_API
+              valueFrom: { configMapKeyRef: { name: chain-env, key: GETH_HTTP_API } }
+            - name: GETH_WS_API
+              valueFrom: { configMapKeyRef: { name: chain-env, key: GETH_WS_API } }
+            - name: GETH_MINER_RECOMMIT
+              valueFrom: { configMapKeyRef: { name: chain-env, key: GETH_MINER_RECOMMIT } }
+            - name: GETH_GENESIS_VALIDATORS_PUBKEY
+              valueFrom: { configMapKeyRef: { name: chain-env, key: GETH_GENESIS_VALIDATORS_PUBKEY } }
+            - name: QAN_ALLOW_INSECURE_UNLOCK
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_ALLOW_INSECURE_UNLOCK } }
+            - name: QAN_DATADIR
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_DATADIR } }
+            - name: QAN_GENESIS_CHAINID
+              valueFrom: { configMapKeyRef: { name: chain-env, key: CHAIN_ID } }
+            - name: QAN_GENESIS_CONFIG
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_GENESIS_CONFIG } }
+            - name: QAN_GENESIS_SLOT_DURATION_SECONDS
+              valueFrom: { configMapKeyRef: { name: chain-env, key: SLOT_DURATION_SECONDS } }
+            - name: QAN_GENESIS_TIMESTAMP
+              valueFrom: { configMapKeyRef: { name: chain-env, key: GENESIS_TIMESTAMP } }
+            - name: QAN_JWT_SECRET_PATH
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_JWT_SECRET_PATH } }
+            - name: QAN_LOGLEVEL
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_LOGLEVEL } }
+            - name: QAN_NAT_EXTIP
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_NAT_EXTIP } }
+            - name: QAN_QVM_MGR_ENDPOINT
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_QVM_MGR_ENDPOINT } }
+            - name: QAN_RPC_LISTEN_ADDR
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_RPC_LISTEN_ADDR } }
+            - name: QAN_RPC_LISTEN_HOSTNAME
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_RPC_LISTEN_HOSTNAME } }
+            - name: QAN_WS_RPC_ENABLE
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_WS_RPC_ENABLE } }
+            - name: QAN_SIGNER_KEYFILE_NODE
+              valueFrom: { configMapKeyRef: { name: chain-env, key: QAN_SIGNER_KEYFILE_NODE } }
+          volumeMounts:
+            - { name: qan-el, mountPath: /data/private }
+            - { name: genesis, mountPath: /shared/genesis }
+            - { name: jwt, mountPath: /shared/jwt, readOnly: true }
+            - name: nodekey
+              mountPath: /data/private/nodekey
+              subPath: nodekey
+              readOnly: true
+            - name: docker-sock
+              mountPath: /var/run/docker.sock
+      volumes:
+        - name: qan-el
+          hostPath: { path: /home/dongnguyen/data/pos/el/2, type: Directory }
+        - name: genesis
+          hostPath: { path: /home/dongnguyen/data/pos/shared/genesis, type: Directory }
+        - name: jwt
+          secret:
+            secretName: jwt
+            defaultMode: 292
+            items:
+              - { key: jwtsecret, path: jwtsecret }
+        - name: nodekey
+          secret:
+            secretName: nodekeys
+            defaultMode: 292
+            items:
+              - { key: node-2, path: nodekey }
+        - name: docker-sock
+          hostPath: { path: /var/run/docker.sock, type: Socket }

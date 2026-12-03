@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: qvmm
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: qvmm
+    app.kubernetes.io/part-of: private-pos
+spec:
+  internalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: qvmm
+  ports:
+    - { name: grpc, port: 50006, targetPort: 50006, protocol: TCP }

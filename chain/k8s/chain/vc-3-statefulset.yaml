@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vc-3
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: vc
+    app.kubernetes.io/instance: vc-3
+    app.kubernetes.io/part-of: private-pos
+spec:
+  serviceName: vc-3
+  replicas: 1
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: vc-3
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vc
+        app.kubernetes.io/instance: vc-3
+        app.kubernetes.io/part-of: private-pos
+    spec:
+      nodeName: ryzen5
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: regcred
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: vc
+          image: docker.io/sigp/lighthouse:v8.2.3
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+          command: ["lighthouse"]
+          args:
+            - vc
+            - --testnet-dir=/shared/genesis
+            - --validators-dir=/data/vc/keys
+            - --secrets-dir=/data/vc/secrets
+            - --init-slashing-protection
+            - --beacon-nodes=http://cl-3:4000
+            - --suggested-fee-recipient=0xeFcCD032b1e7FD0379337034abb59d98C84beb8d
+            - --http
+            - --http-address=0.0.0.0
+            - --http-port=5062
+            - --unencrypted-http-transport
+          ports:
+            - { name: http, containerPort: 5062, protocol: TCP }
+          env:
+            - { name: RUST_BACKTRACE, value: full }
+          volumeMounts:
+            - { name: genesis, mountPath: /shared/genesis }
+            - { name: vcdata, mountPath: /data/vc }
+      volumes:
+        - name: genesis
+          hostPath: { path: /home/dongnguyen/data/pos/shared/genesis, type: Directory }
+        - name: vcdata
+          hostPath: { path: /home/dongnguyen/data/pos/vc/3, type: Directory }

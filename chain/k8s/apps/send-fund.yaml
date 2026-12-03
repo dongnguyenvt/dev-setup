@@ -1,0 +1,340 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: send-fund-script
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: send-fund
+    app.kubernetes.io/part-of: private-pos
+data:
+  send_fund.py: |
+    #!/usr/bin/env python3
+    """Send-fund loop for the private PoS chain.
+
+    Each round sends a random 1-5 transactions. Every transaction moves 1 ETH from a
+    distinct funded sender (mnemonic slots SENDER_SLOTS) to the next recipient
+    (mnemonic slots RECIPIENT_SLOTS, round-robin so each wallet gets 1 ETH per cycle).
+    The round's transactions go out in parallel: one sender per transaction, so each
+    sender's nonce stays independent. Runs forever. The mnemonic is read from a file
+    and is never printed.
+
+    On top of that, a round may also carry two probes, each on its own sender:
+    - a tx to a wallet outside RECIPIENT_SLOTS (mnemonic slots OUT_OF_RANGE_SLOTS),
+      which is expected to fail;
+    - a tx to the burn address, which is expected to pass.
+    A probe that does not match its expectation is logged as an error.
+
+    Runs inside the send-fund Deployment. Generator bakes the slot ranges and RPC
+    URL into the pod env (see generator/templates/send-fund.yaml.tmpl).
+    """
+
+    from __future__ import annotations
+
+    import itertools
+    import json
+    import logging
+    import os
+    import random
+    import threading
+    import time
+    import urllib.request
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    from eth_account import Account
+
+    AMOUNT_WEI = 10**18  # 1 ETH per transaction
+    TRANSFER_GAS = 21_000
+    PRIORITY_FEE_WEI = 10**9  # 1 gwei tip
+    MIN_TX_PER_ROUND = 1
+    MAX_TX_PER_ROUND = 5
+    RECEIPT_TIMEOUT_SECONDS = 120
+    RECEIPT_POLL_SECONDS = 2
+    RPC_RETRY_SECONDS = 3
+    RPC_TIMEOUT_SECONDS = 15
+    ROUND_PAUSE_SECONDS = 6  # one chain slot
+    OUT_OF_RANGE_SLOTS = range(2000, 2005)  # never a recipient; a tx here is expected to fail
+    OUT_OF_RANGE_CHANCE = 0.2  # per round
+    BURN_ADDRESS = "0x000000000000000000000000000000000000dEaD"  # a tx here is expected to pass
+    BURN_CHANCE = 0.2  # per round
+
+    log = logging.getLogger("send-fund")
+
+
+    class RpcError(Exception):
+        pass
+
+
+    class Rpc:
+        def __init__(self, url: str) -> None:
+            self.url = url
+            self.next_id = 0
+            self.lock = threading.Lock()  # call() runs from several sender threads at once
+
+        def call(self, method: str, params: list | None = None):
+            with self.lock:
+                self.next_id += 1
+                request_id = self.next_id
+            body = json.dumps(
+                {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params or []}
+            ).encode()
+            req = urllib.request.Request(
+                self.url, data=body, headers={"Content-Type": "application/json"}
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=RPC_TIMEOUT_SECONDS) as resp:
+                    payload = json.load(resp)
+            except (OSError, ValueError) as exc:
+                raise RpcError(f"{method}: transport error: {exc}") from exc
+            if "error" in payload:
+                raise RpcError(f"{method}: {payload['error']}")
+            return payload["result"]
+
+
+    def parse_slot_range(raw: str) -> range:
+        start, sep, end = raw.partition("-")
+        if not sep:
+            raise ValueError(f"slot range must be START-END, got {raw!r}")
+        return range(int(start), int(end) + 1)
+
+
+    def load_wallets(mnemonic: str, slots: list[int]) -> dict[int, Account]:
+        # Same derivation as the xlink signers and scripts/nodekey.py: m/44'/60'/0'/0/<slot>.
+        return {
+            slot: Account.from_mnemonic(mnemonic, account_path=f"m/44'/60'/0'/0/{slot}")
+            for slot in slots
+        }
+
+
+    def wait_for_chain_id(rpc: Rpc) -> int:
+        while True:
+            try:
+                return int(rpc.call("eth_chainId"), 16)
+            except RpcError as exc:
+                log.warning("RPC not ready: %s", exc)
+                time.sleep(RPC_RETRY_SECONDS)
+
+
+    def fee_caps(rpc: Rpc) -> tuple[int, int]:
+        gas_price = int(rpc.call("eth_gasPrice"), 16)
+        priority = min(PRIORITY_FEE_WEI, 2 * gas_price)
+        return 2 * gas_price, priority
+
+
+    def balance_of(rpc: Rpc, address: str) -> int:
+        return int(rpc.call("eth_getBalance", [address, "latest"]), 16)
+
+
+    def pick_senders(
+        rpc: Rpc, wallets: dict[int, Account], sender_slots: list[int], max_fee: int, count: int
+    ) -> list[int]:
+        # Distinct slots only: two parallel txs from one sender would race on its nonce.
+        needed = AMOUNT_WEI + TRANSFER_GAS * max_fee
+        candidates = list(sender_slots)
+        random.shuffle(candidates)
+        picked: list[int] = []
+        for slot in candidates:
+            if len(picked) == count:
+                break
+            if balance_of(rpc, wallets[slot].address) >= needed:
+                picked.append(slot)
+        return picked
+
+
+    def wait_receipt(rpc: Rpc, tx_hash: str) -> dict:
+        deadline = time.monotonic() + RECEIPT_TIMEOUT_SECONDS
+        while time.monotonic() < deadline:
+            receipt = rpc.call("eth_getTransactionReceipt", [tx_hash])
+            if receipt is not None:
+                return receipt
+            time.sleep(RECEIPT_POLL_SECONDS)
+        raise TimeoutError(f"no receipt for {tx_hash} after {RECEIPT_TIMEOUT_SECONDS}s")
+
+
+    def send_one(
+        rpc: Rpc,
+        chain_id: int,
+        sender: Account,
+        to: str,
+        max_fee: int,
+        priority: int,
+        expect_ok: bool,
+    ) -> None:
+        nonce = int(rpc.call("eth_getTransactionCount", [sender.address, "pending"]), 16)
+        signed = sender.sign_transaction(
+            {
+                "type": 2,
+                "chainId": chain_id,
+                "nonce": nonce,
+                "to": to,
+                "value": AMOUNT_WEI,
+                "gas": TRANSFER_GAS,
+                "maxFeePerGas": max_fee,
+                "maxPriorityFeePerGas": priority,
+            }
+        )
+        # Build the 0x prefix ourselves: HexBytes.hex() drops it in hexbytes 2.x.
+        tx_hash = rpc.call("eth_sendRawTransaction", ["0x" + bytes(signed.raw_transaction).hex()])
+        receipt = wait_receipt(rpc, tx_hash)
+        ok = receipt.get("status") == "0x1"
+        status = "ok" if ok else "reverted"
+        if ok == expect_ok:
+            log.info("tx %s %s -> %s 1 ETH: %s (as expected)", tx_hash, sender.address, to, status)
+        else:
+            log.error(
+                "tx %s %s -> %s 1 ETH: %s, expected %s",
+                tx_hash, sender.address, to, status, "ok" if expect_ok else "failure",
+            )
+
+
+    def send_logged(
+        rpc: Rpc,
+        chain_id: int,
+        slot: int,
+        sender: Account,
+        to: str,
+        max_fee: int,
+        priority: int,
+        expect_ok: bool,
+    ) -> None:
+        try:
+            send_one(rpc, chain_id, sender, to, max_fee, priority, expect_ok)
+        except RpcError as exc:
+            if expect_ok:
+                log.error("tx from slot %d failed: %s", slot, exc)
+            else:
+                log.info("tx from slot %d to %s rejected as expected: %s", slot, to, exc)
+        except TimeoutError as exc:
+            log.error("tx from slot %d failed: %s", slot, exc)
+
+
+    def run_round(
+        rpc: Rpc,
+        chain_id: int,
+        wallets: dict[int, Account],
+        sender_slots: list[int],
+        recipients: itertools.cycle,
+        out_of_range: list[str],
+    ) -> None:
+        count = random.randint(MIN_TX_PER_ROUND, MAX_TX_PER_ROUND)
+        log.info("round: %d tx", count)
+        max_fee, priority = fee_caps(rpc)
+        slots = pick_senders(rpc, wallets, sender_slots, max_fee, count)
+        if not slots:
+            log.warning("no sender in slots %s has enough balance; ending round", sender_slots)
+            return
+        if len(slots) < count:
+            log.warning("only %d of %d senders have enough balance", len(slots), count)
+        # Probes take the first senders of the round, so each probe still gets its own sender.
+        probes: list[tuple[str, bool]] = []  # (to, expect_ok)
+        if random.random() < OUT_OF_RANGE_CHANCE:
+            probes.append((random.choice(out_of_range), False))
+        if random.random() < BURN_CHANCE:
+            probes.append((BURN_ADDRESS, True))
+        probes = probes[: len(slots)]
+        # Recipients are advanced here, on the main thread, so the cycle is never shared.
+        jobs = []
+        for i, slot in enumerate(slots):
+            if i < len(probes):
+                to, expect_ok = probes[i]
+            else:
+                to, expect_ok = next(recipients).address, True
+            jobs.append((slot, wallets[slot], to, expect_ok))
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            futures = [
+                pool.submit(send_logged, rpc, chain_id, slot, sender, to, max_fee, priority, expect_ok)
+                for slot, sender, to, expect_ok in jobs
+            ]
+            for future in as_completed(futures):
+                future.result()  # send_logged handles its own errors; re-raise anything unexpected
+
+
+    def main() -> None:
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+        rpc_url = os.environ.get("RPC_URL", "http://el-1:8545")
+        mnemonic_file = os.environ.get("MNEMONIC_FILE", "/run/secrets/fmnemonic")
+        sender_slots = list(parse_slot_range(os.environ.get("SENDER_SLOTS", "0-6")))
+        recipient_slots = list(parse_slot_range(os.environ.get("RECIPIENT_SLOTS", "1000-1004")))
+        pause = float(os.environ.get("ROUND_PAUSE_SECONDS", ROUND_PAUSE_SECONDS))
+
+        with open(mnemonic_file, encoding="utf-8") as fh:
+            mnemonic = " ".join(fh.read().split())
+        Account.enable_unaudited_hdwallet_features()
+        wallets = load_wallets(mnemonic, sender_slots + recipient_slots + list(OUT_OF_RANGE_SLOTS))
+        recipients = itertools.cycle([wallets[slot] for slot in recipient_slots])
+        out_of_range = [wallets[slot].address for slot in OUT_OF_RANGE_SLOTS]
+
+        rpc = Rpc(rpc_url)
+        chain_id = wait_for_chain_id(rpc)
+        log.info(
+            "chain %d via %s; sender slots %d-%d; recipient slots %d-%d",
+            chain_id,
+            rpc_url,
+            sender_slots[0],
+            sender_slots[-1],
+            recipient_slots[0],
+            recipient_slots[-1],
+        )
+
+        while True:
+            try:
+                run_round(rpc, chain_id, wallets, sender_slots, recipients, out_of_range)
+            except (RpcError, TimeoutError) as exc:
+                log.error("round failed: %s", exc)
+            time.sleep(pause)
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: send-fund
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: send-fund
+    app.kubernetes.io/part-of: private-pos
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: send-fund
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: send-fund
+        app.kubernetes.io/part-of: private-pos
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: send-fund
+          image: docker.io/library/python:3.12-slim
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-c"]
+          # Installs the pinned signer library at start, then runs the loop (PID 1 after exec).
+          args:
+            - "pip install --no-cache-dir -q eth-account==0.13.7 && exec python -u /app/send_fund.py"
+          env:
+            - { name: RPC_URL, value: "http://el-1:8545" }
+            - { name: MNEMONIC_FILE, value: /run/secrets/fmnemonic }
+            - { name: SENDER_SLOTS, value: "0-6" }
+            - { name: RECIPIENT_SLOTS, value: "1000-1004" }
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+            - name: fmnemonic
+              mountPath: /run/secrets/fmnemonic
+              readOnly: true
+              subPath: fmnemonic
+      volumes:
+        - name: script
+          configMap:
+            name: send-fund-script
+        - name: fmnemonic
+          secret:
+            secretName: mnemonic
+            defaultMode: 256
+            items:
+              - key: mnemonic
+                path: fmnemonic

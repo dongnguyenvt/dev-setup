@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: xlink-1001
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: xlink
+    app.kubernetes.io/instance: xlink-1001
+    app.kubernetes.io/part-of: private-pos
+spec:
+  serviceName: xlink-1001
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: xlink-1001
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: xlink
+        app.kubernetes.io/instance: xlink-1001
+        app.kubernetes.io/part-of: private-pos
+    spec:
+      nodeName: ryzen5
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: xlink
+          image: img.qan.dev/qvmtest/xlink:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: QAN_MNEMO, value: /run/secrets/fmnemonic }
+            # QAN_INDEX: mnemonic slot. 1-based participant index = nodekey.py slot i = el-<i> nodekey slot.
+            # Send-fund recipient slots (1000-1004) have no el-<slot>, so QAN_RPC points at el-1.
+            - { name: QAN_INDEX, value: "1001" }
+            - { name: QAN_CHAIN_ID, value: "1121" }
+            - { name: QAN_RPC, value: "http://el-1:8545" }
+            - { name: DEBUG, value: "1" }
+          volumeMounts:
+            - name: fmnemonic
+              mountPath: /run/secrets/fmnemonic
+              readOnly: true
+              subPath: fmnemonic
+      volumes:
+        - name: fmnemonic
+          secret:
+            secretName: mnemonic
+            defaultMode: 256
+            items:
+              - key: mnemonic
+                path: fmnemonic

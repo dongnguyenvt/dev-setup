@@ -1,2 +1,4 @@
 .idea/
 repo.txt
+chain/secrets/
+chain/.venv/

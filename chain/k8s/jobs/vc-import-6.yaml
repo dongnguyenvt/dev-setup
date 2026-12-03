@@ -1,0 +1,84 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vc-import-6
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: vc-import
+    app.kubernetes.io/instance: vc-import-6
+    app.kubernetes.io/part-of: private-pos
+spec:
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vc-import
+        app.kubernetes.io/instance: vc-import-6
+        app.kubernetes.io/part-of: private-pos
+    spec:
+      nodeName: ryzen5
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: regcred
+      containers:
+        - name: import
+          image: docker.io/sigp/lighthouse:v8.2.3
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -euo pipefail
+              i="$PARTICIPANT_INDEX"
+              node_dir="/host/vc/${i}"
+              vjson="${node_dir}/validators.json"
+              marker="${node_dir}/.validators-imported"
+              token="${node_dir}/keys/api-token.txt"
+
+              if [ -f "$marker" ]; then
+                imported=$(tr -d '\r\n' < "$marker")
+                if [ "$imported" = "$GENESIS_TIMESTAMP" ]; then
+                  exit 0
+                fi
+                echo "import marker $imported != GENESIS_TIMESTAMP $GENESIS_TIMESTAMP" >&2
+                exit 1
+              fi
+              [ -f "$vjson" ] || { echo "validators.json missing at $vjson" >&2; exit 1; }
+
+              deadline=$(( $(date +%s) + 600 ))
+              while [ ! -f "$token" ]; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "timed out waiting for VC api token at $token" >&2
+                  exit 1
+                fi
+                sleep 2
+              done
+
+              testnet_args=()
+              if [ -f /host/shared/genesis/config.yaml ]; then
+                testnet_args=(--testnet-dir /host/shared/genesis)
+              fi
+
+              lighthouse validator_manager import \
+                --validators-file "$vjson" \
+                --vc-url "http://vc-${i}:5062" \
+                --vc-token "$token" \
+                --ignore-duplicates \
+                --stdin-inputs \
+                "${testnet_args[@]}"
+
+              umask 077
+              printf '%s\n' "$GENESIS_TIMESTAMP" > "$marker"
+              chmod 0640 "$marker"
+          env:
+            - { name: PARTICIPANT_INDEX, value: "6" }
+          envFrom:
+            - configMapRef: { name: chain-env }
+          volumeMounts:
+            - { name: genesis, mountPath: /host/shared/genesis, readOnly: true }
+            - { name: output, mountPath: /host }
+      volumes:
+        - name: genesis
+          hostPath: { path: /home/dongnguyen/data/pos/shared/genesis, type: Directory }
+        - name: output
+          hostPath: { path: /home/dongnguyen/data/pos, type: Directory }

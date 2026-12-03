@@ -1,0 +1,185 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: validator-enrollment-check-script
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: validator-enrollment-check
+    app.kubernetes.io/part-of: private-pos
+data:
+  validator_enrollment_check.py: |
+    #!/usr/bin/env python3
+    """Check that every validator in the beacon state is BLS-enrolled in the XLINK contract.
+
+    The validator set comes from the beacon API (head state), so this is checked against
+    what the chain actually runs, not against what genesis was meant to contain. Each
+    pubkey is then checked on the execution layer with XLINK checkBlsPub(bytes).
+
+    Environment:
+      BEACON_URL           beacon API base URL, e.g. http://cl-1:4000
+      EL_RPC_URL           execution JSON-RPC URL, e.g. http://el-1:8545
+      EXPECTED_VALIDATORS  genesis validator count (NUM_PARTICIPANTS * VALIDATORS_PER_NODE)
+      WAIT_SECONDS         retry budget while the chain comes up (default 900)
+
+    Exit status: 0 when every validator is enrolled; 1 otherwise (missing or unverifiable).
+
+    Stdlib only, so it runs in a plain python image.
+    """
+
+    import json
+    import os
+    import sys
+    import time
+    import urllib.request
+
+    XLINK_ADDRESS = "0x1df4c5f54b2ca7d63a7baf051aae24a4460cd74f"
+    # keccak256("checkBlsPub(bytes)")[:4]
+    CHECK_BLS_PUB_SELECTOR = "4a828488"
+
+
+    def http_json(url, body=None, timeout=15):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.load(resp)
+
+
+    def retry(what, fn, deadline, interval=5):
+        while True:
+            try:
+                return fn()
+            except Exception as exc:  # noqa: BLE001 - any transport/parse failure is retried until the deadline
+                if time.monotonic() > deadline:
+                    raise SystemExit(f"{what}: gave up: {exc}")
+                print(f"{what}: not ready yet ({exc}); retrying", flush=True)
+                time.sleep(interval)
+
+
+    def beacon_validators(beacon_url):
+        body = http_json(f"{beacon_url}/eth/v1/beacon/states/head/validators")
+        out = []
+        for item in body["data"]:
+            out.append((int(item["index"]), item["validator"]["pubkey"].lower()))
+        return sorted(out)
+
+
+    def encode_check_call(pubkey_hex):
+        pub = bytes.fromhex(pubkey_hex[2:])
+        padded = pub + b"\x00" * ((32 - len(pub) % 32) % 32)
+        data = (
+            bytes.fromhex(CHECK_BLS_PUB_SELECTOR)
+            + (32).to_bytes(32, "big")
+            + len(pub).to_bytes(32, "big")
+            + padded
+        )
+        return "0x" + data.hex()
+
+
+    def check_enrolled(el_url, pubkey_hex):
+        """Return (True, None) if enrolled, (False, reason) if not, raising on transport errors."""
+        reply = http_json(
+            el_url,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "eth_call",
+                "params": [{"to": XLINK_ADDRESS, "data": encode_check_call(pubkey_hex)}, "latest"],
+            },
+        )
+        if "error" in reply:
+            return False, reply["error"].get("message", "rpc error")
+        word = reply["result"][2:].rjust(64, "0")
+        return int(word, 16) == 1, None
+
+
+    def main():
+        beacon_url = os.environ["BEACON_URL"].rstrip("/")
+        el_url = os.environ["EL_RPC_URL"]
+        expected = int(os.environ["EXPECTED_VALIDATORS"])
+        budget = int(os.environ.get("WAIT_SECONDS", "900"))
+        deadline = time.monotonic() + budget
+
+        validators = retry("beacon validators", lambda: beacon_validators(beacon_url), deadline)
+        if len(validators) != expected:
+            raise SystemExit(
+                f"FAIL: beacon head has {len(validators)} validators, expected {expected}"
+            )
+        print(f"beacon head: {len(validators)} validators (expected {expected})", flush=True)
+
+        retry("execution layer", lambda: http_json(el_url, {"jsonrpc": "2.0", "id": 1, "method": "eth_blockNumber", "params": []}), deadline)
+
+        enrolled = 0
+        missing = []
+        unverified = []
+        for index, pubkey in validators:
+            ok = None
+            reason = None
+            for attempt in range(3):
+                try:
+                    ok, reason = check_enrolled(el_url, pubkey)
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    reason = str(exc)
+                    time.sleep(2)
+            if ok is None:
+                unverified.append((index, pubkey, reason))
+            elif ok:
+                enrolled += 1
+            else:
+                missing.append((index, pubkey, reason))
+
+        print(f"enrolled: {enrolled}/{len(validators)}", flush=True)
+        for index, pubkey, reason in missing:
+            print(f"MISSING  validator {index} {pubkey} {reason or ''}".rstrip(), flush=True)
+        for index, pubkey, reason in unverified:
+            print(f"UNVERIFIED validator {index} {pubkey}: {reason}", flush=True)
+
+        if missing or unverified:
+            print(
+                f"FAIL: {len(missing)} not enrolled, {len(unverified)} could not be checked",
+                flush=True,
+            )
+            sys.exit(1)
+        print("PASS: every beacon validator is BLS-enrolled in XLINK", flush=True)
+
+
+    if __name__ == "__main__":
+        main()
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: validator-enrollment-check
+  namespace: chaintest
+  labels:
+    app.kubernetes.io/name: validator-enrollment-check
+    app.kubernetes.io/part-of: private-pos
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: validator-enrollment-check
+        app.kubernetes.io/part-of: private-pos
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      containers:
+        - name: check
+          image: docker.io/library/python:3.12-slim
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-u", "/app/validator_enrollment_check.py"]
+          env:
+            - { name: BEACON_URL, value: "http://cl-1:4000" }
+            - { name: EL_RPC_URL, value: "http://el-1:8545" }
+            - { name: EXPECTED_VALIDATORS, value: "112" }
+            - { name: WAIT_SECONDS, value: "900" }
+          volumeMounts:
+            - name: script
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: validator-enrollment-check-script
