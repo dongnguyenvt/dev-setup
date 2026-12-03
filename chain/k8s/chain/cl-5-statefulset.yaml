@@ -26,7 +26,7 @@ spec:
       imagePullSecrets:
         - name: regcred
       securityContext:
-        fsGroup: 1000
+        fsGroup: ${QVM_GID}
       initContainers:
         - name: fetch-enr
           image: docker.io/curlimages/curl:8.11.1
@@ -68,8 +68,8 @@ spec:
           image: docker.io/sigp/lighthouse:v8.2.3
           imagePullPolicy: IfNotPresent
           securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
+            runAsUser: ${QVM_UID}
+            runAsGroup: ${QVM_GID}
           command: ["/bin/bash", "-c"]
           args:
             - |

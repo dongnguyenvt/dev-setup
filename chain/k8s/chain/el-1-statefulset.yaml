@@ -26,7 +26,10 @@ spec:
       imagePullSecrets:
         - name: regcred
       securityContext:
-        fsGroup: 1000
+        runAsUser: ${QVM_UID}
+        runAsGroup: ${QVM_GID}
+        fsGroup: ${QVM_GID}
+        supplementalGroups: [${DOCKER_GID}]  # host docker group (gid of /var/run/docker.sock)
       containers:
         - name: el
           image: img.qan.dev/research/geth-integration:latest

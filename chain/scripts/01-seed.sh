@@ -428,9 +428,12 @@ if is_tty; then
     fi
   fi
 else
-  [ -f "$JWT_FILE" ] || die "JWT file missing: $JWT_FILE"
-  jwt_file_valid "$JWT_FILE" || die "JWT file invalid: $JWT_FILE"
-  echo "JWT file $JWT_FILE: present"
+  if [ -f "$JWT_FILE" ]; then
+    jwt_file_valid "$JWT_FILE" || die "JWT file invalid: $JWT_FILE"
+    echo "JWT file $JWT_FILE: present"
+  else
+    CREATE_JWT=1
+  fi
 fi
 
 if [ "$CREATE_JWT" = 1 ]; then

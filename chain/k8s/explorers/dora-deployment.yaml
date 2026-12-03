@@ -19,6 +19,9 @@ spec:
     spec:
       nodeName: ryzen5
       automountServiceAccountToken: false
+      securityContext:
+        runAsUser: ${QVM_UID}
+        runAsGroup: ${QVM_GID}
       imagePullSecrets:
         - name: regcred
       containers:

@@ -26,15 +26,15 @@ spec:
       imagePullSecrets:
         - name: regcred
       securityContext:
-        fsGroup: 1000
+        fsGroup: ${QVM_GID}
 
       containers:
         - name: cl
           image: docker.io/sigp/lighthouse:v8.2.3
           imagePullPolicy: IfNotPresent
           securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
+            runAsUser: ${QVM_UID}
+            runAsGroup: ${QVM_GID}
           command: ["/bin/bash", "-c"]
           args:
             - |

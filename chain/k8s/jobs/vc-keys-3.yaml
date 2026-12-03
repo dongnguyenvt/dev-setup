@@ -125,7 +125,7 @@ spec:
               fi
               mkdir -p "$vc_dir"
               cp -a "/work/keystores/node-$i/validators.json" "$vc_dir/validators.json"
-              chown -R 1000:1000 "$vc_dir"
+              chown -R ${QVM_UID}:${QVM_GID} "$vc_dir"
               find "$vc_dir" -type d -exec chmod 0750 {} +
               chmod 0640 "$vc_dir/validators.json"
           env:

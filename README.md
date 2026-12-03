@@ -26,10 +26,10 @@ by `ctr images import`.
 
 ```sh
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y curl ca-certificates git python3
+sudo apt install -y curl ca-certificates git python3 gettext-base
 ```
 
-`python3` (the standard library only, no packages) is used by the chain
+`gettext-base` provides `envsubst`, used by `localize.sh`. `python3` (the standard library only, no packages) is used by the chain
 operator scripts for mnemonic and EL node key derivation. Ubuntu 24.04 ships
 Python 3.12. The showcase tests need no extra tools: they run from Docker
 images (see the showcase test images).
@@ -260,9 +260,19 @@ cd chain
 ./scripts/localize.sh                       # or: ./scripts/localize.sh <node> <host-data-dir>
 ```
 
-It rewrites the node name and host data path in `k8s/` and `scripts/`. It has
-nothing left to change on a second run; `git checkout chain/` resets the
-bundle.
+It rewrites the node name and host data path in `k8s/` and `scripts/`, and
+fills in the user and group the pods run as with `envsubst`. The manifests carry
+`${QVM_UID}`, `${QVM_GID}` and `${DOCKER_GID}` placeholders for them. Defaults:
+the current user's uid and gid, and the group that owns `/var/run/docker.sock`
+(the EL joins it to reach Docker). Override with environment variables:
+
+```sh
+QVM_UID=1001 QVM_GID=1001 DOCKER_GID=999 ./scripts/localize.sh
+```
+
+The pods (EL, CL, VC, Dora) then run as that user, and the host data belongs to
+it. The script has nothing left to change on a second run; `git checkout chain/`
+resets the bundle.
 
 Create the chain mnemonic (24 BIP-39 words, one line, mode 600). `01-seed.sh`
 also accepts an existing mnemonic file, and creates one itself if none is
@@ -362,7 +372,7 @@ To start over with a new genesis, tear down and wipe the host data, then seed
 again:
 
 ```sh
-./scripts/remove_cluster.sh --host-data
+./scripts/remove_cluster.sh --host-data --force
 ```
 
 ### 3. Start the chain
@@ -376,7 +386,7 @@ env -i PATH="$PATH" HOME="$HOME" KUBECONFIG="${KUBECONFIG:-}" ./scripts/02-apply
 ```
 
 If `$HOME/data/pos` still holds data from an earlier run, wipe it first
-(`sudo find $HOME/data/pos -mindepth 1 -maxdepth 1 -exec rm -rf {} +`), then
+(`./scripts/remove_cluster.sh --host-data --force`), then
 seed again: new genesis cannot be generated on top of old data.
 
 What the script does, in order, stopping on the first failure:
@@ -436,6 +446,7 @@ kubectl -n chaintest port-forward service/dora 8080:8080
 ```sh
 ./scripts/remove_cluster.sh              # delete all chaintest resources
 ./scripts/remove_cluster.sh --host-data  # also wipe $HOME/data/pos (asks first)
+./scripts/remove_cluster.sh --host-data --force   # same, no prompts (uses sudo if needed)
 ```
 
 ## Showcase apps
@@ -493,6 +504,12 @@ and transfers to externally owned accounts (registered and unregistered
 senders and recipients, with and without value). It reruns every 15 minutes
 (`XLINK_EOA_INTERVAL_SECONDS`, default 900).
 
+Its sender (wallet slot 1000) spends about 5 ETH per run and is funded only by
+`send-fund`. Run `send-fund` for a few minutes first and keep it running
+alongside (they use different sender slots); otherwise the two cases that
+transfer 1 and 2 ETH to a fresh account fail with `insufficient funds` instead
+of the XLINK rejection, and the run ends `9/11`.
+
 ```sh
 kubectl apply -f k8s/apps/xlink-contract-eoa.yaml
 kubectl -n chaintest rollout status deployment/xlink-contract-eoa
@@ -514,7 +531,7 @@ kubectl delete -f k8s/apps/xlink-contract-eoa.yaml
 ```
 
 Both apps send transactions from wallet slots that the contract showcase below
-also uses (see its slot table). Delete them before running that showcase,
+also uses (see its slot table). Delete both before running that showcase,
 otherwise two senders share a nonce.
 
 ## Showcase test images
@@ -618,8 +635,9 @@ qvmctl deploy -rpc http://localhost:8545 -privkey /tmp/key1002.txt \
 
 Subcommand flags go after the subcommand. `qvmctl` precompiles and compiles the
 source in the local images, runs a local pretest, then sends the deploy
-transaction. A successful run ends with a `contract deployed` log line carrying
-the contract address and takes about 20 s (a few 6 s slots). Note the address:
+transaction. A successful run logs a `contract deployed` line carrying the contract address
+(followed by a dump of the contract PEM; pipe through `grep deployed` to see
+only the line) and takes about 20 s (a few 6 s slots). Note the address:
 
 ```sh
 ADDR=0x...   # address from the "contract deployed" line
@@ -881,7 +899,9 @@ and the xlink signers are pinned to the single node; images use
 | `/etc/resolv.conf` | `qvmm` | `/etc/qvm-resolv.conf` | rw |
 
 `$DATA/shared/READY` holds the genesis timestamp and marks genesis as
-complete. Host data is root-owned; wipe it with `sudo`.
+complete. The data directories, genesis, EL, CL, VC and Dora data belong to
+`QVM_UID:QVM_GID`. One file is still root-owned (the `vc/N/.validators-imported` marker), so wiping
+may need `sudo` (`remove_cluster.sh --host-data --force` handles it).
 
 ### Secrets and ConfigMaps
 
@@ -927,6 +947,10 @@ complete. Host data is root-owned; wipe it with `sudo`.
 ### EL: `el-N` (`img.qan.dev/research/geth-integration:latest`)
 
 Configured only through environment variables (no CLI args).
+
+Runs as `QVM_UID:QVM_GID` (`fsGroup` `QVM_GID`) with the host docker group
+(`DOCKER_GID`) as a supplemental group, for `/var/run/docker.sock`. CL, VC and
+Dora run as `QVM_UID:QVM_GID` too.
 
 | Variable | Source / value |
 |----------|----------------|

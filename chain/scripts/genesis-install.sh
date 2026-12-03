@@ -24,16 +24,18 @@ if [ "$complete" -eq 0 ]; then
       fi
     done
   done
-  mkdir -p /host/shared/genesis /host/el /host/cl /host/vc
+  mkdir -p /host/shared/genesis /host/el /host/cl /host/vc /host/dora
   cp -a /work/genesis/. /host/shared/genesis/
   printf '%s\n' "$GENESIS_TIMESTAMP" > /host/shared/READY
-  chown -R 1000:1000 /host/shared/genesis /host/shared/READY
+  chown -R ${QVM_UID}:${QVM_GID} /host/shared/genesis /host/shared/READY
   chmod 0750 /host/shared /host/shared/genesis /host/el /host/cl /host/vc
+  chown ${QVM_UID}:${QVM_GID} /host /host/shared /host/el /host/cl /host/vc /host/dora
 fi
 for i in __PARTICIPANT_LIST__; do
   mkdir -p "/host/el/$i" "/host/cl/$i" "/host/vc/$i"
   if [ "$complete" -eq 0 ]; then
-    chown -R 1000:1000 "/host/el/$i" "/host/cl/$i" "/host/vc/$i"
+    touch "/host/el/$i/nodekey"  # mount point of the nodekey Secret file
+    chown -R ${QVM_UID}:${QVM_GID} "/host/el/$i" "/host/cl/$i" "/host/vc/$i"
     chmod 0750 "/host/el/$i" "/host/cl/$i" "/host/vc/$i"
   fi
 done
