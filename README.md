@@ -535,6 +535,8 @@ only Docker and `kubectl`: no Go, no Python packages, no `qvmctl` binary.
   in a stock `python:3.12-slim` container that installs `eth-account` at start
   (needs internet) and mounts the test scripts and `xlink-cli-bls` (taken from
   the xlink image).
+  Mounting a file out of an image (`--mount type=image`) needs Docker Engine 28
+  or newer; the reference machine runs 29.
 
 Both use the host Docker daemon (`/var/run/docker.sock`, to run the toolchain
 images) or the host network (to reach the RPC port-forward). Two wrappers set
