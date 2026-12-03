@@ -795,6 +795,68 @@ The compiler image tag is the newest local `-nonroot` tag of
 
 Stop the port-forward when done: `kill %1`.
 
+### Alternative: run the tests on the host
+
+Instead of the containers, run the tests directly on the test machine. This
+needs the tools the containers carry: Python with `eth-account`, Go and a
+`qvmctl` binary. Docker is still needed (the toolchain images run in it), and
+the RPC port-forward must be up for the live tests. Run from the repo root.
+
+**Install the tools**
+
+```sh
+sudo apt install -y python3-venv python3-pip
+python3 -m venv /tmp/qvm-venv && /tmp/qvm-venv/bin/pip install eth-account==0.13.7
+```
+
+Go 1.26 or newer (`showcase/qvm-smartcontract/go.mod` requires it; the Ubuntu
+24.04 package is older): install it from <https://go.dev/dl/> and check
+`go version`.
+
+`qvmctl` and `xlink-cli-bls` come out of the images built in the build phase:
+
+```sh
+mkdir -p /tmp/qvm-bin
+id=$(docker create img.qan.dev/qvm/qvmctl:latest)
+docker cp "$id":/app/qvmctl /tmp/qvm-bin/qvmctl && docker rm "$id"
+id=$(docker create img.qan.dev/qvmtest/xlink:latest)
+docker cp "$id":/usr/local/bin/xlink-cli-bls /tmp/qvm-bin/xlink-cli-bls && docker rm "$id"
+```
+
+**xlink-bls**
+
+```sh
+MNEMONIC_FILE=$PWD/chain/secrets/mnemonic RPC_URL=http://127.0.0.1:8545 \
+XLINK_CLI_BLS=/tmp/qvm-bin/xlink-cli-bls \
+  /tmp/qvm-venv/bin/python showcase/xlink-bls/validate_bls_set_get.py
+```
+
+**QVM contract suites.** Same tests and `QVMSC_*` variables as above, run with
+`go test` from `showcase/qvm-smartcontract`, with `QVMCTL_BIN` pointing at the
+extracted binary and the mnemonic given explicitly:
+
+```sh
+cd showcase/qvm-smartcontract
+export QVMCTL_BIN=/tmp/qvm-bin/qvmctl QVMSC_MNEMONIC_FILE=$PWD/../../chain/secrets/mnemonic
+
+# register sample (live)
+QVMSC_E2E=1 QVMSC_SLOTS=1002-1004 QVMSC_LANGS=c \
+  go test -count=1 -run '^TestQVMSmartContract$' -timeout 60m -v .
+
+# sample contracts with a scenario (live)
+QVMSC_E2E=1 QVMSC_SLOTS=1002-1004 QVMSC_LANGS=c QVMSC_CONTRACTS=counter \
+  go test -count=1 -run '^TestQVMContracts$' -timeout 40m -v .
+
+# bare metal (no chain)
+QVMSC_BAREMETAL=1 QVMSC_LANGS=c QVMSC_CONTRACTS=counter \
+  go test -count=1 -run TestBareMetal -v .
+```
+
+On the reference machine the `c` register sample passes in about 45 s and the
+bare-metal `c/counter` in about 2 s this way.
+
+Clean up the temporary files when done: `rm -r /tmp/qvm-bin /tmp/qvm-venv`.
+
 ## Appendix: component parameters
 
 Namespace `chaintest`; `N` is the participant index 1..7; `$DATA` is the host
