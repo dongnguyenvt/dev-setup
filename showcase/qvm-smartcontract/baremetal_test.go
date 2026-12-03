@@ -23,7 +23,8 @@ import (
 //	QVMSC_LANGS              comma-separated language subset (default all)
 //	QVMSC_CONTRACTS          comma-separated contract subset (default all)
 //	QVMSC_CONTRACT_DIR       contract sources (default ./contracts)
-//	QVMSC_COMPILER_DIR       directory holding the compiler repos (<lang>/VERSION), required
+//	QVMSC_COMPILER_DIR       directory holding the compiler repos (<lang>/VERSION);
+//	                         default: newest local -nonroot compiler image tag
 //	QVMSC_REGISTRY           image registry (default img.qan.dev)
 //	QVMSC_PIPELINE           filtered (default): precompile, filter and decode
 //	                         the source before compiling, like a deploy does.
@@ -129,18 +130,42 @@ func dockerPipe(ctx context.Context, image string, input []byte, args ...string)
 	return stdout.Bytes(), nil
 }
 
+// compilerTag picks the image tag of the language's compiler. With
+// QVMSC_COMPILER_DIR set it reads <dir>/<lang>/VERSION; otherwise it uses the
+// newest "-nonroot" tag of <registry>/compiler/<lang> found in the local Docker
+// image store.
+func compilerTag(registry, lang string) (string, error) {
+	if dir := env("QVMSC_COMPILER_DIR", ""); dir != "" {
+		ver, err := os.ReadFile(filepath.Join(dir, lang, "VERSION"))
+		if err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(string(ver)) + "-nonroot", nil
+	}
+	out, err := exec.Command("docker", "images", "--format", "{{.Tag}}", registry+"/compiler/"+lang).Output()
+	if err != nil {
+		return "", fmt.Errorf("list local %s/compiler/%s images: %w", registry, lang, err)
+	}
+	var tags []string
+	for _, tag := range strings.Fields(string(out)) {
+		if strings.HasSuffix(tag, "-nonroot") {
+			tags = append(tags, tag)
+		}
+	}
+	if len(tags) == 0 {
+		return "", fmt.Errorf("no local %s/compiler/%s:*-nonroot image; build it first or set QVMSC_COMPILER_DIR", registry, lang)
+	}
+	sort.Strings(tags)
+	return tags[len(tags)-1], nil
+}
+
 func compile(t *testing.T, lang, src, bin string) {
 	t.Helper()
-	compilerDir := env("QVMSC_COMPILER_DIR", "")
-	if compilerDir == "" {
-		t.Fatal("QVMSC_COMPILER_DIR is required: the directory holding the compiler repos (<lang>/VERSION)")
-	}
-	ver, err := os.ReadFile(filepath.Join(compilerDir, lang, "VERSION"))
+	registry := env("QVMSC_REGISTRY", "img.qan.dev")
+	tag, err := compilerTag(registry, lang)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tag := strings.TrimSpace(string(ver)) + "-nonroot"
-	registry := env("QVMSC_REGISTRY", "img.qan.dev")
 	code, err := os.ReadFile(src)
 	if err != nil {
 		t.Fatal(err)

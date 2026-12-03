@@ -15,7 +15,7 @@
 //	QVMSC_RPC                        JSON-RPC URL (default http://localhost:8545)
 //	QVMSC_CHAIN_ID                   expected chain id (default 1121)
 //	QVMSC_REGISTRY                   toolchain registry for qvmctl (default img.qan.dev)
-//	QVMSC_SAMPLES                    qvmctl repo test/smart-contract directory (required)
+//	QVMSC_SAMPLES                    stdout samples, <lang>/stdout-smartcontract (default ./samples)
 //	QVMSC_OUTDIR                     source PEM output (default ./pem)
 //	QVMSC_MNEMONIC_FILE              mnemonic file (default ../../chain/secrets/mnemonic)
 //	QVMSC_SLOTS                      wallet slots and ranges, e.g. 7,1002-1004 (default 1-7)
@@ -125,7 +125,7 @@ func loadConfig(t *testing.T) config {
 		rpc:      env("QVMSC_RPC", "http://localhost:8545"),
 		chainID:  chainID,
 		registry: env("QVMSC_REGISTRY", "img.qan.dev"),
-		samples:  env("QVMSC_SAMPLES", ""),
+		samples:  env("QVMSC_SAMPLES", "samples"),
 		outdir:   env("QVMSC_OUTDIR", "pem"),
 		mnemonic: env("QVMSC_MNEMONIC_FILE", "../../chain/secrets/mnemonic"),
 		slots:    slots,
@@ -143,9 +143,6 @@ func loadConfig(t *testing.T) config {
 			}
 		}
 		cfg.langs = picked
-	}
-	if cfg.samples == "" {
-		t.Fatal("QVMSC_SAMPLES is required: the qvmctl repo's test/smart-contract directory")
 	}
 	if !strings.Contains(cfg.qvmctl, "/") {
 		path, err := exec.LookPath(cfg.qvmctl)

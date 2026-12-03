@@ -1,0 +1,20 @@
+[package]
+name = "contract" # the name of the package
+version = "0.1.0"    # the current version, obeying semver
+authors = ["QANPlatform"]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[[bin]]
+name = "contract"
+test = false
+bench = false
+path = "main.rs"

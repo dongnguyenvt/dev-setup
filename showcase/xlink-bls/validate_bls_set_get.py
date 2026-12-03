@@ -22,7 +22,7 @@ Usage:
 
 Env:
   XLINK_CLI_BLS   path to xlink-cli-bls
-                  (default: showcase/xlink-bls/xlink-cli-bls)
+                  (set to /usr/local/bin/xlink-cli-bls in the showcase image)
   MNEMONIC_FILE   mnemonic file for the CLI and the wallet (live mode reads it
                   from the chaintest/mnemonic Secret when unset)
   RPC_URL         EL RPC (default http://127.0.0.1:8545, from xlink-eoa)
@@ -54,7 +54,7 @@ CHAIN_ID = 1121
 XLINK_CONTRACT = "0x1DF4c5f54b2Ca7D63A7BAF051aaE24A4460CD74f"
 SENDER_SLOT = 1001  # enrolled and funded; sender for every set() below
 BLS_INDEX = 2000  # derivation index for the BLS key; not an xlink pod slot
-DEFAULT_CLI = HERE / "xlink-cli-bls"  # extracted from the xlink image, see README
+DEFAULT_CLI = HERE / "xlink-cli-bls"  # the showcase image sets XLINK_CLI_BLS
 CLI = Path(os.environ.get("XLINK_CLI_BLS", str(DEFAULT_CLI)))
 PEM_TYPE = "QAN XLINK"
 

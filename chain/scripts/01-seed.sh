@@ -23,9 +23,8 @@ MNEMONIC_DEFAULT="$REPO_ROOT/secrets/mnemonic"
 
 generate_mnemonic_file() {
   local out="$1"
-  setup_venv
   mkdir -p "$(dirname "$out")"
-  "$VENV_DIR/bin/python" "$SCRIPT_DIR/mnemonic_gen.py" -o "$out" --words 24 \
+  python3 "$SCRIPT_DIR/mnemonic_gen.py" -o "$out" --words 24 \
     || die "failed to generate mnemonic with mnemonic_gen.py"
 }
 
@@ -279,27 +278,15 @@ compute_new_genesis_timestamp() {
   echo $(( $(date +%s) + GENESIS_OFFSET_SECONDS ))
 }
 
-VENV_DIR="$REPO_ROOT/.venv"
-
-setup_venv() {
-  if [ ! -x "$VENV_DIR/bin/python" ]; then
-    python3 -m venv "$VENV_DIR" 2>/dev/null \
-      || die "failed to create venv (missing python3-venv? apt install python3-venv)"
-  fi
-  "$VENV_DIR/bin/pip" install -q -r "$SCRIPT_DIR/requirements.txt" \
-    || die "pip install -r $SCRIPT_DIR/requirements.txt failed"
-}
-
 run_nodekey_py() {
   local mnemonic_file="$1"
-  setup_venv
   if [ -n "$mnemonic_file" ]; then
-    "$VENV_DIR/bin/python" "$SCRIPT_DIR/nodekey.py" \
+    python3 "$SCRIPT_DIR/nodekey.py" \
       --namespace "$NAMESPACE" \
       --participants "$NUM_PARTICIPANTS" \
       --mnemonic-file "$mnemonic_file"
   else
-    "$VENV_DIR/bin/python" "$SCRIPT_DIR/nodekey.py" \
+    python3 "$SCRIPT_DIR/nodekey.py" \
       --namespace "$NAMESPACE" \
       --participants "$NUM_PARTICIPANTS" \
       --mnemonic-from-secret

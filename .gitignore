@@ -1,6 +1,5 @@
 .idea/
 repo.txt
 chain/secrets/
-chain/.venv/
-showcase/xlink-bls/xlink-cli-bls
 showcase/qvm-smartcontract/pem/
+__pycache__/

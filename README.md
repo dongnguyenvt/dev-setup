@@ -26,12 +26,13 @@ by `ctr images import`.
 
 ```sh
 sudo apt update && sudo apt upgrade -y
-sudo apt install -y curl ca-certificates git python3 python3-venv python3-pip
+sudo apt install -y curl ca-certificates git python3
 ```
 
-Python 3 is used by the chain operator scripts (mnemonic and node key
-derivation; the seed script creates a `chain/.venv` virtual environment) and
-by the contract showcase (`eth-account`). Ubuntu 24.04 ships Python 3.12.
+`python3` (the standard library only, no packages) is used by the chain
+operator scripts for mnemonic and EL node key derivation. Ubuntu 24.04 ships
+Python 3.12. The showcase tests need no extra tools: they run from Docker
+images (see the showcase test images).
 
 cgroup v2 with the systemd cgroup driver is the default on 24.04. Keep it.
 
@@ -516,22 +517,60 @@ Both apps send transactions from wallet slots that the contract showcase below
 also uses (see its slot table). Delete them before running that showcase,
 otherwise two senders share a nonce.
 
+## Showcase test images
+
+The showcase tests below run from Docker images, so the test machine needs
+only Docker and `kubectl`: no Go, no Python packages, no `qvmctl` binary. Build
+the two images once, after the build phase (they reuse the `qvmctl` and `xlink`
+images; Go modules and `eth-account` download at build time):
+
+```sh
+./showcase/build.sh
+```
+
+| Image | Contents | Used for |
+|-------|----------|----------|
+| `qvm-showcase-go:local` | the QVM contract test binary, on top of `img.qan.dev/qvm/qvmctl:latest` (`qvmctl`, Docker CLI, `solc`), plus the sample contracts | QVM contract suites |
+| `qvm-showcase-py:local` | Python 3.12 with `eth-account`, `xlink-cli-bls` from the xlink image, the Python tests | `xlink-bls`, key derivation |
+
+The images talk to the host Docker daemon (`/var/run/docker.sock`, to run the
+toolchain images) and use the host network (to reach the RPC port-forward).
+Two wrappers set this up: `showcase/run-py.sh` and `showcase/run-go.sh`. Both
+read the chain mnemonic from `chain/secrets/mnemonic`, or from `MNEMONIC_FILE`.
+
+Reach the RPC from the host for everything below:
+
+```sh
+kubectl -n chaintest port-forward svc/el-1 8545:8545 &
+```
+
 ## QVM contract deploy & test showcase
 
 Deploy a QVM smart contract to the running chain and exercise it. The sample is
-the `stdout-smartcontract` contract: `register <user>` stores the user name,
-counts users and prints the previous user name on stdout.
+the `stdout` contract: `register <user>` stores the user name, counts users and
+prints the previous user name on stdout.
 
 Prerequisites:
 
-- The chain from the bootstrap phase is running and producing blocks.
-- The `qvmctl` binary (from the `qvm/qvmctl` repo).
-- The local images for the language you deploy: the precompiler
-  (`img.qan.dev/precompiler/<lang>:<version>-nonroot`) and the compiler
-  (`img.qan.dev/compiler/<lang>:<version>-nonroot`), built in the build phase.
-  `qvmctl` pulls nothing when they are local. This showcase uses `c`; any other
-  language needs its precompiler image built first.
-- Python with `eth-account` (to derive the test key).
+- The chain from the bootstrap phase is running and producing blocks, and the
+  RPC port-forward above is up.
+- The images `img.qan.dev/qvm/qvmctl:latest` (build phase) and
+  `qvm-showcase-py:local` (showcase test images).
+- The local precompiler and compiler images of the language you deploy
+  (`img.qan.dev/precompiler/<lang>` and `img.qan.dev/compiler/<lang>`, build
+  phase). The toolchain images are local, so nothing is pulled. This showcase
+  uses `c`.
+
+`qvmctl` runs from its image. Define a helper (it shares your current
+directory as `/ws`, `/tmp` for key files, the Docker socket for the toolchain
+images, and the host network for the RPC):
+
+```sh
+qvmctl() {
+  docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock \
+    -v /tmp:/tmp -v "$PWD":/ws img.qan.dev/qvm/qvmctl:latest "$@"
+}
+```
 
 ### 1. Pick a wallet
 
@@ -550,46 +589,36 @@ with `invalid xlink`.
 Avoid the slots used by the other workloads: two senders on one account collide
 on nonces and a deploy or call is replaced and never mined.
 
-Derive the key for slot 1002 into a file (private key, keep it out of git):
+Derive the key for slot 1002 into a file (a private key; keep it out of git):
 
 ```sh
-python3 -m venv /tmp/qvm-venv && /tmp/qvm-venv/bin/pip install eth-account
 umask 077
-/tmp/qvm-venv/bin/python - <<'PY'
+docker run --rm -i -v "$PWD/chain/secrets/mnemonic":/mnemonic:ro qvm-showcase-py:local python - <<'PY' > /tmp/key1002.txt
 from eth_account import Account
 Account.enable_unaudited_hdwallet_features()
-m = open("secrets/mnemonic").read().strip()          # the mnemonic used to seed the chain
-a = Account.from_mnemonic(m, account_path="m/44'/60'/0'/0/1002")
-open("/tmp/key1002.txt", "w").write(a.key.hex() + "\n")
-print(a.address)
+a = Account.from_mnemonic(open("/mnemonic").read().strip(), account_path="m/44'/60'/0'/0/1002")
+print(a.key.hex())
 PY
 ```
 
-### 2. Reach the RPC
-
-```sh
-kubectl -n chaintest port-forward svc/el-1 8545:8545 &
-```
-
-### 3. Deploy
+### 2. Deploy
 
 ```sh
 qvmctl deploy -rpc http://localhost:8545 -privkey /tmp/key1002.txt \
   -language c -registry img.qan.dev \
-  test/smart-contract/c/stdout-smartcontract/main.c
+  showcase/qvm-smartcontract/samples/c/stdout-smartcontract/main.c
 ```
 
-(The sample is in the `qvm/qvmctl` repo.) `qvmctl` precompiles and compiles the
+Subcommand flags go after the subcommand. `qvmctl` precompiles and compiles the
 source in the local images, runs a local pretest, then sends the deploy
-transaction. Subcommand flags go after the subcommand. A successful run ends
-with a `contract deployed` log line carrying the contract address and takes
-about 20 s (a few 6 s slots). Note the address:
+transaction. A successful run ends with a `contract deployed` log line carrying
+the contract address and takes about 20 s (a few 6 s slots). Note the address:
 
 ```sh
 ADDR=0x...   # address from the "contract deployed" line
 ```
 
-### 4. Call the contract
+### 3. Call the contract
 
 `-r` lists the storage keys the contract reads; without it the contract sees no
 stored values and every `register` reverts.
@@ -609,7 +638,7 @@ qvmctl query -rpc http://localhost:8545 -privkey /tmp/key1002.txt \
   -r QVM_INIT_MAXUSER,TOTALUSERS,USER_CURRENT "$ADDR" register user3
 ```
 
-### 5. Check the storage
+### 4. Check the storage
 
 Contract storage is read with `eth_getStorageAt`; the slot is the key name
 left-padded with zero bytes to 32 bytes.
@@ -630,28 +659,15 @@ Expected after `register user1` then `register user2`:
 | `register user1` | `unknown` | `1` | `user1` |
 | `register user2` | `user1` | `2` | `user2` |
 
-Result on the reference machine: deploy and both registers pass with
-`qvmctl`'s `c` toolchain on slot 1002, each step about 20 s.
-
-Stop the port-forward when done:
-
-```sh
-kill %1
-```
+Result on the reference machine: deploy and both registers pass with the `c`
+toolchain on slot 1002, each step about 20 s.
 
 ## Showcase tests
 
-Test programs that run from your machine against the live chain (deploy the
-chain first; see the apps section for the in-cluster apps). Run them from the
-repo root. Run one at a time: they send transactions from shared wallet slots.
-
-Common setup. Reach the RPC and create the Python environment once:
-
-```sh
-kubectl -n chaintest port-forward svc/el-1 8545:8545 &
-python3 -m venv /tmp/qvm-venv && /tmp/qvm-venv/bin/pip install eth-account
-export MNEMONIC_FILE=$PWD/chain/secrets/mnemonic
-```
+Test programs that run against the live chain, from the images above. Run them
+one at a time: they send transactions from shared wallet slots. Deploy the
+chain first (the in-cluster apps are in the apps section). The RPC
+port-forward must be up. Run from the repo root.
 
 ### xlink-bls: BLS set/get check
 
@@ -662,21 +678,12 @@ and runs the negative cases (unknown key not found, tampered payload reverts,
 `qan_xlinkGet` rejects a 48-byte key). The sender is wallet slot 1001; the BLS
 key comes from derivation index 2000.
 
-The payload tool `xlink-cli-bls` ships in the xlink image; copy it out once:
-
 ```sh
-id=$(docker create img.qan.dev/qvmtest/xlink:latest)
-docker cp "$id":/usr/local/bin/xlink-cli-bls showcase/xlink-bls/xlink-cli-bls
-docker rm "$id"
+./showcase/run-py.sh python xlink-bls/validate_bls_set_get.py
 ```
 
-Run it (add `--offline` to check the payload code without a chain):
-
-```sh
-RPC_URL=http://127.0.0.1:8545 /tmp/qvm-venv/bin/python showcase/xlink-bls/validate_bls_set_get.py
-```
-
-Passing run: one `PASS` row per check, ending with
+Add `--offline` to check the payload code without a chain. Passing run: one
+`PASS` row per check, ending with
 
 ```
 14/14 checks passed
@@ -690,7 +697,8 @@ while the `xlink-contract-eoa` app is deployed: both send from slot 1001.
 Generates a fresh mnemonic, then repeatedly starts a batch of xlink signer pods
 (one per wallet slot, from slot 0 up) from the chain's own xlink image. It
 waits for each pod to confirm its Link and BLS Link transactions, deletes the
-batch, and continues until `TOTAL` signers were linked.
+batch, and continues until `TOTAL` signers were linked. Needs `kubectl` and the
+`python3` that Ubuntu ships (standard library only, for the mnemonic).
 
 ```sh
 TOTAL=20 BATCH=10 ./showcase/xlink-spam/spam.sh
@@ -715,14 +723,15 @@ kubectl -n chaintest delete secret xlink-spam-mnemonic
 rm /tmp/tmp.XXXX          # the mnemonic path printed at the end
 ```
 
-### QVM contract suites (Go)
+### QVM contract suites
 
-Go tests in `showcase/qvm-smartcontract` deploy and call QVM contracts in all
-14 languages. They need Go 1.26 or newer, `qvmctl` on `PATH` (or `QVMCTL_BIN`),
-and the compiler and precompiler images of the languages you test (see the
-build phase). Narrow every run with `QVMSC_LANGS` (for example `c,golang`).
+Go tests, packaged in `qvm-showcase-go:local`, deploy and call QVM contracts
+in 14 languages. They use the `qvmctl` from that image and the local toolchain
+images of the languages you test (build phase). Narrow every run with
+`QVMSC_LANGS` (for example `c,golang`).
 
-Environment shared by the live tests:
+`./showcase/run-go.sh` passes your `QVMSC_*` environment variables into the
+container. Variables for the live tests:
 
 | Variable | Meaning | Default |
 |----------|---------|---------|
@@ -730,10 +739,8 @@ Environment shared by the live tests:
 | `QVMSC_RPC` | JSON-RPC URL | `http://localhost:8545` |
 | `QVMSC_SLOTS` | wallet slots, e.g. `7,1002-1004` | `1-7` (use `1002-1004`) |
 | `QVMSC_LANGS` | language subset | all |
-| `QVMSC_SAMPLES` | the `test/smart-contract` directory of the `qvm/qvmctl` repo (required) | none |
-| `QVMSC_MNEMONIC_FILE` | chain mnemonic | `chain/secrets/mnemonic` |
+| `QVMSC_CONTRACTS` | contract subset (`counter`, `storage`, `token`, `voting`) | all |
 | `QVMSC_REGISTRY` | toolchain image registry | `img.qan.dev` |
-| `QVMSC_OUTDIR` | where deployed source PEMs are written | `showcase/qvm-smartcontract/pem` |
 | `QVMSC_LOGLEVEL` | `qvmctl deploy` log level | `debug` |
 
 Wallet slots 1002-1004 are the free ones (see the slot table in the contract
@@ -744,45 +751,40 @@ showcase). Each language takes one wallet, so one test runs at a time.
 `TOTALUSERS` and `USER_CURRENT` storage after each call:
 
 ```sh
-cd showcase/qvm-smartcontract
 QVMSC_E2E=1 QVMSC_SLOTS=1002-1004 QVMSC_LANGS=c \
-QVMSC_SAMPLES=/path/to/qvmctl/test/smart-contract \
-  go test -count=1 -run '^TestQVMSmartContract$' -timeout 60m -v .
+  ./showcase/run-go.sh -test.run '^TestQVMSmartContract$' -test.timeout 60m -test.v
 ```
 
-On the reference machine, `c` passes in about 60 s (deploy about 20 s, each
-register about 20 s).
+On the reference machine, `c` passes in 60 to 85 s (deploy about 20 to 26 s,
+each register about 20 to 40 s).
 
 **Sample contracts with a scenario.** Four contracts (`counter`, `storage`,
-`token`, `voting`) in `contracts/`, each written in all 14 languages (see
-`contracts/README.md`). The test deploys each one and plays a scenario with an
-owner and a second wallet, checking the on-chain storage after every call,
-including calls that must revert. It needs two wallets per contract, so give it
-three slots. Narrow it with `QVMSC_CONTRACTS`:
+`token`, `voting`), each written in all 14 languages. The test deploys each
+one and plays a scenario with an owner and a second wallet, checking the
+on-chain storage after every call, including calls that must revert. It needs
+two wallets per contract, so give it three slots:
 
 ```sh
 QVMSC_E2E=1 QVMSC_SLOTS=1002-1004 QVMSC_LANGS=c QVMSC_CONTRACTS=counter \
-QVMSC_SAMPLES=/path/to/qvmctl/test/smart-contract \
-  go test -count=1 -run '^TestQVMContracts$' -timeout 40m -v .
+  ./showcase/run-go.sh -test.run '^TestQVMContracts$' -test.timeout 40m -test.v
 ```
 
-`c/counter` passes in about 75 s. The full set (4 contracts x 14 languages) is
-56 deploys with many calls at about 12 to 20 s per transaction: hours, so
-narrow it.
+`c/counter` passes in about 75 to 105 s. The full set (4 contracts x 14
+languages) is 56 deploys with many calls at about 12 to 20 s per transaction:
+hours, so narrow it.
 
 **Bare metal (no chain).** Compiles each contract with the toolchain images,
-then runs the binary on your machine with the environment the chain would
-give it, against an in-memory store: the scenario first, then edge cases
-(validation, injection, limits). Needs Docker and no chain:
+then runs the binary on the host with the environment the chain would give it,
+against an in-memory store: the scenario first, then edge cases (validation,
+injection, limits). Needs no chain and no port-forward:
 
 ```sh
 QVMSC_BAREMETAL=1 QVMSC_LANGS=c QVMSC_CONTRACTS=counter \
-QVMSC_COMPILER_DIR=/path/to/compiler/repos \
-  go test -count=1 -run TestBareMetal -v .
+  ./showcase/run-go.sh -test.run TestBareMetal -test.v
 ```
 
-`QVMSC_COMPILER_DIR` is the directory holding the compiler repos (it reads
-`<lang>/VERSION` to pick the image tag). `c/counter` passes in a few seconds.
+The compiler image tag is the newest local `-nonroot` tag of
+`img.qan.dev/compiler/<lang>`. `c/counter` passes in about 2 s.
 
 Stop the port-forward when done: `kill %1`.
 

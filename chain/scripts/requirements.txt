@@ -1,7 +1,0 @@
-# Python dependencies for the operator scripts (scripts/*.py).
-#
-# nodekey.py is intentionally stdlib-only so seed works offline.
-# This file is the pip contract for the bundle venv
-# (chain/.venv): 01-seed.sh creates it with
-# `python3 -m venv` and runs `pip install -r requirements.txt`.
-# Pin future Python dependencies here when they are introduced.
