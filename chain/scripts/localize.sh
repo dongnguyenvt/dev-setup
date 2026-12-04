@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Point the bundle at this machine: the Kubernetes node name, the host data dir,
-# and the user/group the pods run as.
+# and the user/group the pods run as. Also creates the host data directory.
 # Usage: ./scripts/localize.sh [NODE_NAME] [HOST_DATA_DIR]
 #   NODE_NAME      default: the single Ready node reported by kubectl
 #   HOST_DATA_DIR  default: $HOME/data/pos
@@ -23,6 +23,10 @@ data="${2:-$HOME/data/pos}"
 export QVM_UID="${QVM_UID:-$(id -u)}"
 export QVM_GID="${QVM_GID:-$(id -g)}"
 export DOCKER_GID="${DOCKER_GID:-$(stat -c %g /var/run/docker.sock 2>/dev/null || echo 998)}"
+
+# Create the data dir (and its parents) as this user: otherwise kubelet creates
+# the missing hostPath directories as root.
+mkdir -p "$data"
 
 old_node=ryzen5
 old_data=/home/dongnguyen/data/pos

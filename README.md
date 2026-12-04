@@ -261,7 +261,9 @@ cd chain
 ```
 
 It rewrites the node name and host data path in `k8s/` and `scripts/`, and
-fills in the user and group the pods run as with `envsubst`. The manifests carry
+creates the host data directory as you (otherwise kubelet creates it, and
+its parents, as root), and fills in the user and group the pods run as with
+`envsubst`. The manifests carry
 `${QVM_UID}`, `${QVM_GID}` and `${DOCKER_GID}` placeholders for them. Defaults:
 the current user's uid and gid, and the group that owns `/var/run/docker.sock`
 (the EL joins it to reach Docker). Override with environment variables:
